@@ -196,8 +196,8 @@ void GLAlias_CreateShaders (void)
 		"	if (UseFullbrightTex)\n"
 		"		result += texture2D(FullbrightTex, TC);\n"
 		"	result = clamp(result, 0.0, 1.0);\n"
-		"	float fog = gl_Fog.density > 0.0 ? exp(-gl_Fog.density * gl_Fog.density * FogFragCoord * FogFragCoord)\n"
-		"	                                 : (gl_Fog.end - FogFragCoord) * gl_Fog.scale;\n"	// Zero: linear fog
+		"	float fog = gl_Fog.end > 2.0 ? (gl_Fog.end - FogFragCoord) * gl_Fog.scale\n"	// Zero: linear only when fog-cull set end > 2
+		"	                             : exp(-gl_Fog.density * gl_Fog.density * FogFragCoord * FogFragCoord);\n"	// Zero: linear fog
 		"	fog = clamp(fog, 0.0, 1.0);\n"
 		"	result = mix(gl_Fog.color, result, fog);\n"
 		"	if (Ps1.x > 0.5)\n"	// Zero: PS1 15-bit colour with 4x4 ordered dither
