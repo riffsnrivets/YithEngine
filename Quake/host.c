@@ -678,6 +678,7 @@ Host_Frame
 Runs all active servers
 ==================
 */
+static double zero_busy_start;
 void _Host_Frame (float time)
 {
 	static double		time1 = 0;
@@ -694,6 +695,7 @@ void _Host_Frame (float time)
 // decide the simulation time
 	if (!Host_FilterTime (time))
 		return;			// don't run too fast, or packets will flood out
+	zero_busy_start = Sys_DoubleTime ();	// Zero: start of the real work of this frame
 
 // get new key events
 	Key_UpdateForDest ();
@@ -744,7 +746,7 @@ void _Host_Frame (float time)
 		time1 = Sys_DoubleTime ();
 
 	SCR_UpdateScreen ();
-	Zero_Frame (host_frametime);
+	Zero_Frame (Sys_DoubleTime () - zero_busy_start);	// Zero: work time, independent of host_maxfps
 
 	CL_RunParticles (); //johnfitz -- seperated from rendering
 

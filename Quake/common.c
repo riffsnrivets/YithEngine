@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // common.c -- misc functions used in client and server
 
 #include "quakedef.h"
+#include "zero.h"
 #include "q_ctype.h"
 #include <errno.h>
 
@@ -2445,6 +2446,24 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 	if ((com_basedir[j-1] == '\\') || (com_basedir[j-1] == '/'))
 		com_basedir[j-1] = 0;
 
+	// Zero: zero.exe may live in a sub folder (e.g. "Quake Zero\zero_engine");
+	// with no -basedir and no id1 here, look one level up for the game data.
+	if (!COM_CheckParm ("-basedir") && Sys_FileType (va("%s/%s", com_basedir, GAMENAME)) != FS_ENT_DIRECTORY)
+	{
+		char parent[MAX_OSPATH];
+		char *slash;
+		q_strlcpy (parent, com_basedir, sizeof(parent));
+		slash = strrchr (parent, '/');
+		if (!slash || (strrchr (parent, '\\') && strrchr (parent, '\\') > slash))
+			slash = strrchr (parent, '\\');
+		if (slash)
+		{
+			*slash = 0;
+			if (Sys_FileType (va("%s/%s", parent, GAMENAME)) == FS_ENT_DIRECTORY)
+				q_strlcpy (com_basedir, parent, sizeof(com_basedir));
+		}
+	}
+
 	// start up with GAMENAME by default (id1)
 	COM_AddGameDirectory (com_basedir, GAMENAME);
 
@@ -2463,6 +2482,12 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 		COM_AddGameDirectory (com_basedir, "quoth");
 
 	i = COM_CheckParm ("-game");
+	// Zero: without -game, run the engine's own game folder if it is there
+	if (!i && Sys_FileType (va("%s/%s", com_basedir, ZERO_DEFAULT_GAME)) == FS_ENT_DIRECTORY)
+	{
+		com_modified = true;
+		COM_AddGameDirectory (com_basedir, ZERO_DEFAULT_GAME);
+	}
 	if (i && i < com_argc-1)
 	{
 		const char *p = com_argv[i + 1];

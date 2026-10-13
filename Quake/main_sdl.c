@@ -69,6 +69,12 @@ static quakeparms_t	parms;
 #define main SDL_main
 #endif
 
+#ifdef _WIN32
+/* Zero: on hybrid laptops (Intel + NVIDIA/AMD) ask the driver for the discrete GPU */
+__declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
+__declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
+
 int main(int argc, char *argv[])
 {
 #ifdef __EMSCRIPTEN__

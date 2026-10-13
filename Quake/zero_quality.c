@@ -36,7 +36,9 @@ cvar_t	z_showquality = {"z_showquality", "0", CVAR_NONE};
 static int	z_tier_applied = -1;
 static double	z_acc_time;		// seconds accumulated in the current measuring window
 static int	z_acc_frames;
-static int	z_good_windows;		// consecutive windows comfortably above target
+static int	z_good_windows;
+static int	z_bad_windows;		// consecutive windows below target
+static double	z_window_start;		// consecutive windows comfortably above target
 static float	z_last_fps;
 static int	z_guessed_tier = -1;
 static char	z_renderer[256];
@@ -106,19 +108,19 @@ static const ztier_t ztiers[4] =
 	{ "0 potato",
 	  "z_fogcull 1; z_fogcull_dist 1100; z_particles 0.25; r_scale 2; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 0; r_lerpmove 0; r_waterwarp 0; r_oldwater 1; r_particles 2; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST; gl_picmip 1\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST\n" },
 	{ "1 low",
 	  "z_fogcull 1; z_fogcull_dist 1800; z_particles 0.5; r_scale 1; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 1; r_lerpmove 1; r_waterwarp 0; r_oldwater 1; r_particles 2; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; gl_picmip 0\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
 	{ "2 medium",
 	  "z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 0; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; gl_picmip 0\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
 	{ "3 high",
 	  "z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 1; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; gl_picmip 0\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
 };
 
 static void Zero_ApplyTier (int tier, qboolean announce)
@@ -170,16 +172,17 @@ void Zero_GuessTierFromRenderer (const char *renderer)
 }
 
 /*
-called once per rendered frame with the real frame time.
+called once per rendered frame with the time the frame actually spent working
+(simulation + rendering + swap), so an fps cap (host_maxfps) or idle sleep does not
+hide the headroom. 'fps' below is therefore the fps the machine COULD reach.
 measures in 2 second windows; steps down at once when below 90% of target,
 steps up only after 3 windows above 150% of target (avoids see-sawing).
 */
-void Zero_Frame (double unused)
+void Zero_Frame (double frametime)
 {
-	static double last;
-	double now = Sys_DoubleTime (), frametime = last ? now - last : 0;
+	static struct qmodel_s *lastworld;
+	static double warmup_until;
 	float fps, target;
-	last = now;
 
 	if (z_tier_applied < 0)
 	{
@@ -191,13 +194,27 @@ void Zero_Frame (double unused)
 		else
 			Zero_ApplyTier ((int)z_quality.value, false);
 	}
-	if (!z_autoquality.value || cls.state != ca_connected || !cl.worldmodel || frametime <= 0 || frametime > 0.5)
+	if (!z_autoquality.value || cls.state != ca_connected || !cl.worldmodel || cls.signon < SIGNONS ||
+	    frametime <= 0 || frametime > 0.5)
+		return;
+	if (cl.worldmodel != lastworld)		// new map: ignore loading hitches for 3 seconds
+	{
+		lastworld = cl.worldmodel;
+		warmup_until = realtime + 3;
+		z_acc_time = 0;
+		z_acc_frames = 0;
+	}
+	if (realtime < warmup_until)
 		return;
 
 	z_acc_time += frametime;
 	z_acc_frames++;
-	if (z_acc_time < 2.0)
+	if (z_acc_frames < 2 || realtime - z_window_start < 2.0)
+	{
+		if (z_acc_frames == 1)
+			z_window_start = realtime;
 		return;
+	}
 
 	fps = z_acc_frames / z_acc_time;
 	z_last_fps = fps;
@@ -206,8 +223,19 @@ void Zero_Frame (double unused)
 	target = q_max (15.0f, z_targetfps.value);
 
 	if (fps < target * 0.9f && z_tier_applied > 0)
-		Zero_ApplyTier (z_tier_applied - 1, true);
-	else if (fps > target * 1.5f && z_tier_applied < 3)
+	{
+		/* review (ChatGPT): one bad window (a fight, a hitch) must not cost quality;
+		   step down only after two consecutive slow windows */
+		z_good_windows = 0;
+		if (++z_bad_windows >= 2)
+		{
+			z_bad_windows = 0;
+			Zero_ApplyTier (z_tier_applied - 1, true);
+		}
+		return;
+	}
+	z_bad_windows = 0;
+	if (fps > target * 1.5f && z_tier_applied < 3)
 	{
 		if (++z_good_windows >= 3)
 			Zero_ApplyTier (z_tier_applied + 1, true);
@@ -218,7 +246,7 @@ void Zero_Frame (double unused)
 
 static void Zero_Status_f (void)
 {
-	Con_Printf ("tier %s, autoquality %s, target %.0f fps, last measured %.0f fps\n",
+	Con_Printf ("tier %s, autoquality %s, target %.0f fps, capacity %.0f fps (work time, ignores fps cap)\n",
 		z_tier_applied >= 0 ? ztiers[z_tier_applied].name : "?",
 		z_autoquality.value ? "on" : "off", z_targetfps.value, z_last_fps);
 	Con_Printf ("fogcull %s (dist %.0f), particles x%.2f\n",
