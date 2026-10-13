@@ -22,6 +22,7 @@ What lives here
 #include "quakedef.h"
 #include "zero.h"
 #include "q_ctype.h"
+#include "glquake.h"
 
 cvar_t	z_fogcull = {"z_fogcull", "0", CVAR_ARCHIVE};
 cvar_t	z_fogcull_dist = {"z_fogcull_dist", "2048", CVAR_ARCHIVE};
@@ -31,6 +32,9 @@ cvar_t	z_quality = {"z_quality", "3", CVAR_ARCHIVE};
 cvar_t	z_autoquality = {"z_autoquality", "1", CVAR_ARCHIVE};
 cvar_t	z_targetfps = {"z_targetfps", "60", CVAR_ARCHIVE};
 cvar_t	z_particles = {"z_particles", "1", CVAR_ARCHIVE};
+cvar_t	z_ps1 = {"z_ps1", "0", CVAR_ARCHIVE};			// PS1 look: vertex snap + affine textures + 15-bit dither
+cvar_t	z_ps1_res = {"z_ps1_res", "240", CVAR_ARCHIVE};		// vertical snap resolution
+cvar_t	z_ps1_depth = {"z_ps1_depth", "31", CVAR_ARCHIVE};	// colour levels per channel (31 = 15-bit)
 cvar_t	z_showquality = {"z_showquality", "0", CVAR_NONE};
 
 static int	z_tier_applied = -1;
@@ -265,5 +269,29 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_targetfps);
 	Cvar_RegisterVariable (&z_particles);
 	Cvar_RegisterVariable (&z_showquality);
+	Cvar_RegisterVariable (&z_ps1);
+	Cvar_RegisterVariable (&z_ps1_res);
+	Cvar_RegisterVariable (&z_ps1_depth);
 	Cmd_AddCommand ("z_status", Zero_Status_f);
+}
+
+/* ------------------------------------------------------------------ PS1 look */
+
+/* uploads the Ps1 uniform (x on/off, yz snap grid in pixels, w colour levels)
+   for the currently bound world/alias program */
+void Zero_SetPS1Uniform (int loc)
+{
+	float h, w, aspect;
+
+	if (loc < 0)
+		return;
+	if (!z_ps1.value)
+	{
+		GL_Uniform4fFunc (loc, 0, 1, 1, 255);
+		return;
+	}
+	aspect = r_refdef.vrect.height > 0 ? (float)r_refdef.vrect.width / r_refdef.vrect.height : 1.333f;
+	h = CLAMP (60.0f, z_ps1_res.value, 2160.0f);
+	w = h * aspect;
+	GL_Uniform4fFunc (loc, 1, w, h, CLAMP (3.0f, z_ps1_depth.value, 255.0f));
 }

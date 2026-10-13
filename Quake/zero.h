@@ -17,5 +17,6 @@ float		Zero_FogCullStart (void);
 void		Zero_FogCullColor (float *rgb);
 qboolean	Zero_CullBoxDistance (const vec3_t mins, const vec3_t maxs);
 qboolean	Zero_ParticleSkip (void);
+void		Zero_SetPS1Uniform (int loc);
 
 #endif

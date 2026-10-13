@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_world.c: world model rendering
 
 #include "quakedef.h"
+#include "zero.h"
 
 extern cvar_t gl_fullbrights, r_drawflat, gl_overbright, r_oldwater, r_oldskyleaf, r_showtris; //johnfitz
 
@@ -560,6 +561,7 @@ static GLint  useAlphaTestLoc;
 static GLint  useLightmapWideLoc;
 static GLint  useLightmapOnlyLoc;
 static GLint  alphaLoc;
+static GLint  ps1Loc = -1;	// Zero
 
 #define vertAttrIndex 0
 #define texCoordsAttrIndex 1
@@ -623,6 +625,7 @@ void R_DrawTextureChains_Water (qmodel_t *model, entity_t *ent, texchain_t chain
 		has_lit_water = true;
 
 		GL_UseProgramFunc (r_world_program);
+	Zero_SetPS1Uniform (ps1Loc);	// Zero
 
 		// Bind the buffers
 		GL_BindBuffer (GL_ARRAY_BUFFER, gl_bmodel_vbo);
@@ -835,6 +838,8 @@ void GLWorld_CreateShaders (void)
 		"attribute vec2 TexCoords;\n"
 		"attribute vec2 LMCoords;\n"
 		"\n"
+		"uniform vec4 Ps1;\n"
+		"varying vec3 AffTex;\n"
 		"varying float FogFragCoord;\n"
 		"\n"
 		"void main()\n"
@@ -842,6 +847,11 @@ void GLWorld_CreateShaders (void)
 		"	gl_TexCoord[0] = vec4(TexCoords, 0.0, 0.0);\n"
 		"	gl_TexCoord[1] = vec4(LMCoords, 0.0, 0.0);\n"
 		"	gl_Position = gl_ModelViewProjectionMatrix * Vert;\n"
+		"	if (Ps1.x > 0.5 && gl_Position.w > 0.0) {\n"	// Zero: PS1 vertex snapping to a low-res grid
+		"		vec2 g = Ps1.yz * 0.5;\n"
+		"		gl_Position.xy = floor(gl_Position.xy / gl_Position.w * g + 0.5) / g * gl_Position.w;\n"
+		"	}\n"
+		"	AffTex = vec3(TexCoords.xy * gl_Position.w, gl_Position.w);\n"	// Zero: affine texturing trick
 		"	FogFragCoord = gl_Position.w;\n"
 		"}\n";
 	
@@ -858,11 +868,16 @@ void GLWorld_CreateShaders (void)
 		"uniform bool UseLightmapOnly;\n"
 		"uniform float Alpha;\n"
 		"\n"
+		"uniform vec4 Ps1;\n"
+		"varying vec3 AffTex;\n"
+		"float zbayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }\n"
+		"float zbayer4(vec2 a) { return zbayer2(0.5 * a) * 0.25 + zbayer2(a); }\n"
 		"varying float FogFragCoord;\n"
 		"\n"
 		"void main()\n"
 		"{\n"
-		"	vec4 result = texture2D(Tex, gl_TexCoord[0].xy);\n"
+		"	vec2 TC = (Ps1.x > 0.5) ? AffTex.xy / AffTex.z : gl_TexCoord[0].xy;\n"
+		"	vec4 result = texture2D(Tex, TC);\n"
 		"	if (UseLightmapOnly)\n"
 		"		result = vec4(0.5, 0.5, 0.5, 1.0);\n"
 		"	if (UseAlphaTest && (result.a < 0.666))\n"
@@ -873,12 +888,14 @@ void GLWorld_CreateShaders (void)
 		"	if (UseOverbright)\n"
 		"		result.rgb *= 2.0;\n"
 		"	if (UseFullbrightTex)\n"
-		"		result += texture2D(FullbrightTex, gl_TexCoord[0].xy);\n"
+		"		result += texture2D(FullbrightTex, TC);\n"
 		"	result = clamp(result, 0.0, 1.0);\n"
 		"	float fog = gl_Fog.density > 0.0 ? exp(-gl_Fog.density * gl_Fog.density * FogFragCoord * FogFragCoord)\n"
 		"	                                 : (gl_Fog.end - FogFragCoord) * gl_Fog.scale;\n"	// Zero: linear fog
 		"	fog = clamp(fog, 0.0, 1.0);\n"
 		"	result = mix(gl_Fog.color, result, fog);\n"
+		"	if (Ps1.x > 0.5)\n"	// Zero: PS1 15-bit colour with 4x4 ordered dither
+		"		result.rgb = floor(result.rgb * Ps1.w + zbayer4(gl_FragCoord.xy)) / Ps1.w;\n"
 		"	result.a = Alpha;\n" // FIXME: This will make almost transparent things cut holes though heavy fog
 		"	gl_FragColor = result;\n"
 		"}\n";
@@ -900,6 +917,7 @@ void GLWorld_CreateShaders (void)
 		useLightmapWideLoc = GL_GetUniformLocation (&r_world_program, "UseLightmapWide");
 		useLightmapOnlyLoc = GL_GetUniformLocation (&r_world_program, "UseLightmapOnly");
 		alphaLoc = GL_GetUniformLocation (&r_world_program, "Alpha");
+		ps1Loc = GL_GetUniformLocation (&r_world_program, "Ps1");	// Zero
 	}
 }
 
@@ -933,6 +951,7 @@ void R_DrawTextureChains_GLSL (qmodel_t *model, entity_t *ent, texchain_t chain)
 	}
 
 	GL_UseProgramFunc (r_world_program);
+	Zero_SetPS1Uniform (ps1Loc);	// Zero
 
 // Bind the buffers
 	GL_BindBuffer (GL_ARRAY_BUFFER, gl_bmodel_vbo);
@@ -1040,6 +1059,7 @@ void R_DrawLightmapChains_GLSL(qmodel_t* model, entity_t* ent, texchain_t chain)
 	int		lastlightmap;
 
 	GL_UseProgramFunc(r_world_program);
+	Zero_SetPS1Uniform (ps1Loc);	// Zero
 
 	// Bind the buffers
 	GL_BindBuffer(GL_ARRAY_BUFFER, gl_bmodel_vbo);

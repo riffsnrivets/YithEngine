@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //r_alias.c -- alias model rendering
 
 #include "quakedef.h"
+#include "zero.h"
 
 extern cvar_t r_drawflat, gl_overbright_models, gl_fullbrights, r_lerpmodels, r_lerpmove; //johnfitz
 extern cvar_t scr_fov, cl_gun_fovscale;
@@ -76,6 +77,7 @@ static GLint  fullbrightTexLoc;
 static GLint  useFullbrightTexLoc;
 static GLint  useOverbrightLoc;
 static GLint  useAlphaTestLoc;
+static GLint  ps1Loc = -1;	// Zero
 
 #define pose1VertexAttrIndex 0
 #define pose1NormalAttrIndex 1
@@ -138,6 +140,8 @@ void GLAlias_CreateShaders (void)
 		"attribute vec4 Pose2Vert;\n"
 		"attribute vec3 Pose2Normal;\n"
 		"\n"
+		"uniform vec4 Ps1;\n"
+		"varying vec3 AffTex;\n"
 		"varying float FogFragCoord;\n"
 		"\n"
 		"float r_avertexnormal_dot(vec3 vertexnormal) // from MH \n"
@@ -154,6 +158,11 @@ void GLAlias_CreateShaders (void)
 		"	gl_TexCoord[0] = TexCoords;\n"
 		"	vec4 lerpedVert = mix(vec4(Pose1Vert.xyz, 1.0), vec4(Pose2Vert.xyz, 1.0), Blend);\n"
 		"	gl_Position = gl_ModelViewProjectionMatrix * lerpedVert;\n"
+		"	if (Ps1.x > 0.5 && gl_Position.w > 0.0) {\n"	// Zero: PS1 vertex snapping to a low-res grid
+		"		vec2 g = Ps1.yz * 0.5;\n"
+		"		gl_Position.xy = floor(gl_Position.xy / gl_Position.w * g + 0.5) / g * gl_Position.w;\n"
+		"	}\n"
+		"	AffTex = vec3(TexCoords.xy * gl_Position.w, gl_Position.w);\n"	// Zero: affine texturing trick
 		"	FogFragCoord = gl_Position.w;\n"
 		"	float dot1 = r_avertexnormal_dot(Pose1Normal);\n"
 		"	float dot2 = r_avertexnormal_dot(Pose2Normal);\n"
@@ -169,23 +178,30 @@ void GLAlias_CreateShaders (void)
 		"uniform bool UseOverbright;\n"
 		"uniform bool UseAlphaTest;\n"
 		"\n"
+		"uniform vec4 Ps1;\n"
+		"varying vec3 AffTex;\n"
+		"float zbayer2(vec2 a) { a = floor(a); return fract(dot(a, vec2(0.5, a.y * 0.75))); }\n"
+		"float zbayer4(vec2 a) { return zbayer2(0.5 * a) * 0.25 + zbayer2(a); }\n"
 		"varying float FogFragCoord;\n"
 		"\n"
 		"void main()\n"
 		"{\n"
-		"	vec4 result = texture2D(Tex, gl_TexCoord[0].xy);\n"
+		"	vec2 TC = (Ps1.x > 0.5) ? AffTex.xy / AffTex.z : gl_TexCoord[0].xy;\n"
+		"	vec4 result = texture2D(Tex, TC);\n"
 		"	if (UseAlphaTest && (result.a < 0.666))\n"
 		"		discard;\n"
 		"	result *= gl_Color;\n"
 		"	if (UseOverbright)\n"
 		"		result.rgb *= 2.0;\n"
 		"	if (UseFullbrightTex)\n"
-		"		result += texture2D(FullbrightTex, gl_TexCoord[0].xy);\n"
+		"		result += texture2D(FullbrightTex, TC);\n"
 		"	result = clamp(result, 0.0, 1.0);\n"
 		"	float fog = gl_Fog.density > 0.0 ? exp(-gl_Fog.density * gl_Fog.density * FogFragCoord * FogFragCoord)\n"
 		"	                                 : (gl_Fog.end - FogFragCoord) * gl_Fog.scale;\n"	// Zero: linear fog
 		"	fog = clamp(fog, 0.0, 1.0);\n"
 		"	result = mix(gl_Fog.color, result, fog);\n"
+		"	if (Ps1.x > 0.5)\n"	// Zero: PS1 15-bit colour with 4x4 ordered dither
+		"		result.rgb = floor(result.rgb * Ps1.w + zbayer4(gl_FragCoord.xy)) / Ps1.w;\n"
 		"	result.a = gl_Color.a;\n" // FIXME: This will make almost transparent things cut holes though heavy fog
 		"	gl_FragColor = result;\n"
 		"}\n";
@@ -206,6 +222,7 @@ void GLAlias_CreateShaders (void)
 		useFullbrightTexLoc = GL_GetUniformLocation (&r_alias_program, "UseFullbrightTex");
 		useOverbrightLoc = GL_GetUniformLocation (&r_alias_program, "UseOverbright");
 		useAlphaTestLoc = GL_GetUniformLocation (&r_alias_program, "UseAlphaTest");
+		ps1Loc = GL_GetUniformLocation (&r_alias_program, "Ps1");	// Zero
 	}
 }
 
@@ -263,6 +280,7 @@ void GL_DrawAliasFrame_GLSL (aliashdr_t *paliashdr, lerpdata_t lerpdata, gltextu
 	GL_Uniform1iFunc (useFullbrightTexLoc, (fb != NULL) ? 1 : 0);
 	GL_Uniform1fFunc (useOverbrightLoc, overbright);
 	GL_Uniform1iFunc (useAlphaTestLoc, (currententity->model->flags & MF_HOLEY) ? 1 : 0);
+	Zero_SetPS1Uniform (ps1Loc);	// Zero
 
 // set textures
 	GL_SelectTexture (GL_TEXTURE0);
