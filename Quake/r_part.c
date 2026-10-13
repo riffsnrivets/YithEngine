@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 
 #define ABSOLUTE_MAX_PARTICLES	32768		// default max # of particles at one time
 #define ABSOLUTE_MIN_PARTICLES	512		// no fewer than this no matter what's
@@ -223,6 +224,8 @@ void R_EntityParticles (entity_t *ent)
 
 		if (!free_particles)
 			return;
+		if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+			continue;
 		p = free_particles;
 		free_particles = p->next;
 		p->next = active_particles;
@@ -353,6 +356,8 @@ void R_ParticleExplosion (vec3_t org)
 	{
 		if (!free_particles)
 			return;
+		if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+			continue;
 		p = free_particles;
 		free_particles = p->next;
 		p->next = active_particles;
@@ -397,6 +402,8 @@ void R_ParticleExplosion2 (vec3_t org, int colorStart, int colorLength)
 	{
 		if (!free_particles)
 			return;
+		if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+			continue;
 		p = free_particles;
 		free_particles = p->next;
 		p->next = active_particles;
@@ -429,6 +436,8 @@ void R_BlobExplosion (vec3_t org)
 	{
 		if (!free_particles)
 			return;
+		if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+			continue;
 		p = free_particles;
 		free_particles = p->next;
 		p->next = active_particles;
@@ -473,6 +482,8 @@ void R_RunParticleEffect (vec3_t org, vec3_t dir, int color, int count)
 	{
 		if (!free_particles)
 			return;
+		if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+			continue;
 		p = free_particles;
 		free_particles = p->next;
 		p->next = active_particles;
@@ -534,6 +545,8 @@ void R_LavaSplash (vec3_t org)
 			{
 				if (!free_particles)
 					return;
+				if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+					continue;
 				p = free_particles;
 				free_particles = p->next;
 				p->next = active_particles;
@@ -577,6 +590,8 @@ void R_TeleportSplash (vec3_t org)
 			{
 				if (!free_particles)
 					return;
+				if (Zero_ParticleSkip ())	// Zero: scaled particle budget
+					continue;
 				p = free_particles;
 				free_particles = p->next;
 				p->next = active_particles;
@@ -627,6 +642,8 @@ void R_RocketTrail (vec3_t start, vec3_t end, int type)
 		dec = 1;
 		type -= 128;
 	}
+	if (z_particles.value > 0 && z_particles.value < 1)	// Zero: sparser trails
+		dec = (int)(dec / z_particles.value + 0.5f);
 
 	while (len > 0)
 	{

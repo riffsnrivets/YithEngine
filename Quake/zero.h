@@ -1,0 +1,20 @@
+/* Zero Engine -- shared declarations (GPL v2 or later, see zero_quality.c) */
+#ifndef ZERO_H
+#define ZERO_H
+
+#define ZERO_ENGINE_NAME	"Zero Engine"
+#define ZERO_ENGINE_VERSION	"0.1.0"
+
+extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
+
+void		Zero_Init (void);
+void		Zero_Frame (double frametime);
+void		Zero_GuessTierFromRenderer (const char *renderer);
+qboolean	Zero_FogCullActive (void);
+float		Zero_FogCullDist (void);
+float		Zero_FogCullStart (void);
+void		Zero_FogCullColor (float *rgb);
+qboolean	Zero_CullBoxDistance (const vec3_t mins, const vec3_t maxs);
+qboolean	Zero_ParticleSkip (void);
+
+#endif

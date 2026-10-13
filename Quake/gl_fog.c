@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //gl_fog.c -- global and volumetric fog
 
 #include "quakedef.h"
+#include "zero.h"
 
 //==============================================================================
 //
@@ -243,6 +244,13 @@ calculates fog color for this frame, taking into account fade times
 */
 float *Fog_GetColor (void)
 {
+	static float zc[4];
+	if (Zero_FogCullActive () && fog_density <= 0)	// Zero: map has no fog, use z_fogcull_color
+	{
+		Zero_FogCullColor (zc);
+		zc[3] = 1;
+		return zc;
+	}
 	static float c[4];
 	float f;
 	int i;
@@ -284,6 +292,8 @@ returns current density of fog
 */
 float Fog_GetDensity (void)
 {
+	if (Zero_FogCullActive ())	// Zero: callers only test > 0 to enable GL fog
+		return 1;
 	float f;
 
 	if (fade_done > cl.time)
@@ -305,7 +315,20 @@ called at the beginning of each frame
 void Fog_SetupFrame (void)
 {
 	glFogfv(GL_FOG_COLOR, Fog_GetColor());
-	glFogf(GL_FOG_DENSITY, Fog_GetDensity() / 64.0);
+	if (Zero_FogCullActive ())	// Zero: linear fog that ends exactly at the cull distance
+	{
+		glFogi(GL_FOG_MODE, GL_LINEAR);
+		glFogf(GL_FOG_DENSITY, 0);
+		glFogf(GL_FOG_START, Zero_FogCullStart ());
+		glFogf(GL_FOG_END, Zero_FogCullDist ());
+	}
+	else
+	{
+		glFogi(GL_FOG_MODE, GL_EXP2);
+		glFogf(GL_FOG_DENSITY, Fog_GetDensity() / 64.0);
+		glFogf(GL_FOG_START, 0);
+		glFogf(GL_FOG_END, 1);
+	}
 }
 
 /*

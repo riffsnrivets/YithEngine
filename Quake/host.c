@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // host.c -- coordinates spawning and killing of local servers
 
 #include "quakedef.h"
+#include "zero.h"
 #include "bgmusic.h"
 #include <setjmp.h>
 
@@ -743,6 +744,7 @@ void _Host_Frame (float time)
 		time1 = Sys_DoubleTime ();
 
 	SCR_UpdateScreen ();
+	Zero_Frame (host_frametime);
 
 	CL_RunParticles (); //johnfitz -- seperated from rendering
 
@@ -871,6 +873,7 @@ void Host_Init (void)
 		Draw_Init ();
 		SCR_Init ();
 		R_Init ();
+		Zero_Init ();
 		S_Init ();
 		CDAudio_Init ();
 		BGM_Init();

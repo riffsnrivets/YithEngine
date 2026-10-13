@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_main.c
 
 #include "quakedef.h"
+#include "zero.h"
 
 vec3_t		modelorg, r_entorigin;
 entity_t	*currententity;
@@ -300,6 +301,9 @@ qboolean R_CullBox (vec3_t emins, vec3_t emaxs)
 	byte signbits;
 	float vec[3];
 
+	if (Zero_CullBoxDistance (emins, emaxs))	// Zero: beyond the fog wall
+		return true;
+
 	for (i = 0;i < 4;i++)
 	{
 		p = frustum + i;
@@ -478,7 +482,8 @@ void GL_SetFrustum(float fovx, float fovy)
 	float xmax, ymax;
 	xmax = NEARCLIP * tan( fovx * M_PI / 360.0 );
 	ymax = NEARCLIP * tan( fovy * M_PI / 360.0 );
-	glFrustum(-xmax + frustum_skew, xmax + frustum_skew, -ymax, ymax, NEARCLIP, gl_farclip.value);
+	glFrustum(-xmax + frustum_skew, xmax + frustum_skew, -ymax, ymax, NEARCLIP,
+		Zero_FogCullActive () ? Zero_FogCullDist () + 64 : gl_farclip.value);	// Zero: fog wall = far plane
 }
 
 /*
@@ -542,6 +547,13 @@ void R_Clear (void)
 		clearbits |= GL_STENCIL_BUFFER_BIT;
 	if (gl_clear.value)
 		clearbits |= GL_COLOR_BUFFER_BIT;
+	if (Zero_FogCullActive ())	// Zero: what is not drawn must read as fog
+	{
+		extern float *Fog_GetColor (void);
+		float *c = Fog_GetColor ();
+		glClearColor (c[0], c[1], c[2], 1);
+		clearbits |= GL_COLOR_BUFFER_BIT;
+	}
 	glClear (clearbits);
 }
 

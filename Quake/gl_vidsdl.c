@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // gl_vidsdl.c -- SDL GL vid component
 
 #include "quakedef.h"
+#include "zero.h"
 #include "cfgfile.h"
 #include "bgmusic.h"
 #include "resource.h"
@@ -610,7 +611,7 @@ static qboolean VID_SetMode (int width, int height, int refreshrate, int bpp, qb
 	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLEBUFFERS, fsaa > 0 ? 1 : 0);
 	SDL_GL_SetAttribute(SDL_GL_MULTISAMPLESAMPLES, fsaa);
 
-	q_snprintf(caption, sizeof(caption), "QuakeSpasm " QUAKESPASM_VER_STRING);
+	q_snprintf(caption, sizeof(caption), ZERO_ENGINE_NAME " " ZERO_ENGINE_VERSION);
 
 #if defined(USE_SDL2)
 	/* Create the window if needed, hidden */
@@ -1364,6 +1365,7 @@ static void GL_Init (void)
 
 	Con_SafePrintf ("GL_VENDOR: %s\n", gl_vendor);
 	Con_SafePrintf ("GL_RENDERER: %s\n", gl_renderer);
+	Zero_GuessTierFromRenderer (gl_renderer);	// Zero
 	Con_SafePrintf ("GL_VERSION: %s\n", gl_version);
 	
 	if (gl_version == NULL || sscanf(gl_version, "%d.%d", &gl_version_major, &gl_version_minor) < 2)

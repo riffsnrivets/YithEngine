@@ -875,7 +875,8 @@ void GLWorld_CreateShaders (void)
 		"	if (UseFullbrightTex)\n"
 		"		result += texture2D(FullbrightTex, gl_TexCoord[0].xy);\n"
 		"	result = clamp(result, 0.0, 1.0);\n"
-		"	float fog = exp(-gl_Fog.density * gl_Fog.density * FogFragCoord * FogFragCoord);\n"
+		"	float fog = gl_Fog.density > 0.0 ? exp(-gl_Fog.density * gl_Fog.density * FogFragCoord * FogFragCoord)\n"
+		"	                                 : (gl_Fog.end - FogFragCoord) * gl_Fog.scale;\n"	// Zero: linear fog
 		"	fog = clamp(fog, 0.0, 1.0);\n"
 		"	result = mix(gl_Fog.color, result, fog);\n"
 		"	result.a = Alpha;\n" // FIXME: This will make almost transparent things cut holes though heavy fog

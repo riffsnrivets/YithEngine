@@ -26,6 +26,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <malloc.h>  /* for alloca(). */
 #endif
 #include "quakedef.h"
+#include "zero.h"
 
 #define	MAX_CLIP_VERTS 64
 
@@ -80,7 +81,8 @@ static const int vec_to_st[6][3] =
 	{-2,1,-3}
 };
 
-static float	skyfog; // ericw
+static float	skyfog_map; // ericw
+#define skyfog (Zero_FogCullActive () ? 1.0f : skyfog_map)	// Zero
 
 //==============================================================================
 //
@@ -305,7 +307,7 @@ void Sky_NewMap (void)
 	char	key[128], value[4096];
 	const char	*data;
 
-	skyfog = r_skyfog.value;
+	skyfog_map = r_skyfog.value;
 
 	//
 	// read worldspawn (this is so ugly, and shouldn't it be done on the server?)
@@ -342,7 +344,7 @@ void Sky_NewMap (void)
 			Sky_LoadSkyBox(value);
 
 		if (!strcmp("skyfog", key))
-			skyfog = atof(value);
+			skyfog_map = atof(value);
 #if 1 /* also accept non-standard keys */
 		else if (!strcmp("skyname", key)) //half-life
 			Sky_LoadSkyBox(value);
@@ -380,7 +382,7 @@ R_SetSkyfog_f -- ericw
 static void R_SetSkyfog_f (cvar_t *var)
 {
 // clear any skyfog setting from worldspawn
-	skyfog = var->value;
+	skyfog_map = var->value;
 }
 
 /*
