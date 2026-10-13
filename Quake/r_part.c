@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 
 #include "quakedef.h"
 #include "zero.h"
+extern cvar_t z_batchparticles, z_partstress;
 
 #define ABSOLUTE_MAX_PARTICLES	32768		// default max # of particles at one time
 #define ABSOLUTE_MIN_PARTICLES	512		// no fewer than this no matter what's
@@ -170,6 +171,8 @@ void R_InitParticles (void)
 	Cvar_RegisterVariable (&r_particles); //johnfitz
 	Cvar_SetCallback (&r_particles, R_SetParticleTexture_f);
 	Cvar_RegisterVariable (&r_quadparticles); //johnfitz
+	Cvar_RegisterVariable (&z_batchparticles);	// Zero
+	Cvar_RegisterVariable (&z_partstress);	// Zero
 
 	R_InitParticleTextures (); //johnfitz
 }
@@ -734,12 +737,15 @@ void R_RocketTrail (vec3_t start, vec3_t end, int type)
 CL_RunParticles -- johnfitz -- all the particle behavior, separated from R_DrawParticles
 ===============
 */
+void R_ParticleStress (void);
 void CL_RunParticles (void)
 {
 	particle_t		*p, *kill;
 	int				i;
 	float			time1, time2, time3, dvel, frametime, grav;
 	extern	cvar_t	sv_gravity;
+
+	R_ParticleStress ();	// Zero
 
 	frametime = cl.time - cl.oldtime;
 	time3 = frametime * 15;
@@ -840,7 +846,7 @@ void CL_RunParticles (void)
 R_DrawParticles -- johnfitz -- moved all non-drawing code to CL_RunParticles
 ===============
 */
-void R_DrawParticles (void)
+static void R_DrawParticles_Immediate (void)	// Zero: original path, kept for z_batchparticles 0
 {
 	particle_t		*p;
 	float			scale;
@@ -955,6 +961,157 @@ void R_DrawParticles (void)
 	glColor3f(1,1,1);
 }
 
+
+/*
+===============
+R_DrawParticles -- Zero: batched
+Particles are written into one client-side vertex array (GL 1.1, works on any
+card) and drawn with a glDrawArrays per ZPART_BATCH particles instead of one
+glVertex call per corner. Particles behind the camera or past the fog-cull wall
+are skipped before any vertex is written.
+===============
+*/
+#define ZPART_BATCH	1024
+typedef struct
+{
+	float		xyz[3];
+	float		st[2];
+	GLubyte		rgba[4];
+} zpartvert_t;
+static zpartvert_t	zpart_verts[ZPART_BATCH * 4];
+cvar_t	z_batchparticles = {"z_batchparticles", "1", CVAR_ARCHIVE};
+int	zpart_drawn, zpart_skipped;	// last frame statistics (r_speeds style)
+
+static void R_FlushParticleBatch (int numverts, GLenum prim)
+{
+	if (!numverts)
+		return;
+	glVertexPointer (3, GL_FLOAT, sizeof(zpartvert_t), zpart_verts[0].xyz);
+	glTexCoordPointer (2, GL_FLOAT, sizeof(zpartvert_t), zpart_verts[0].st);
+	glColorPointer (4, GL_UNSIGNED_BYTE, sizeof(zpartvert_t), zpart_verts[0].rgba);
+	glDrawArrays (prim, 0, numverts);
+}
+
+void R_DrawParticles (void)
+{
+	particle_t	*p;
+	float		scale, dist, cull;
+	vec3_t		up, right;
+	GLubyte		*c;
+	zpartvert_t	*v;
+	int		n, per, quads;
+	GLenum		prim;
+	extern	cvar_t	r_particles;
+
+	if (!r_particles.value)
+		return;
+	if (!active_particles)
+		return;
+	if (!z_batchparticles.value)
+	{
+		R_DrawParticles_Immediate ();
+		return;
+	}
+
+	VectorScale (vup, 1.5, up);
+	VectorScale (vright, 1.5, right);
+	quads = r_quadparticles.value != 0;
+	prim = quads ? GL_QUADS : GL_TRIANGLES;
+	per = quads ? 4 : 3;
+	cull = Zero_FogCullActive () ? Zero_FogCullDist () : 1e30f;
+
+	GL_Bind (particletexture);
+	glEnable (GL_BLEND);
+	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	glDepthMask (GL_FALSE);
+
+	GL_ClearBufferBindings ();	// client-side arrays must not read from a bound VBO
+	glEnableClientState (GL_VERTEX_ARRAY);
+	glEnableClientState (GL_TEXTURE_COORD_ARRAY);
+	glEnableClientState (GL_COLOR_ARRAY);
+
+	n = 0;
+	zpart_drawn = zpart_skipped = 0;
+	for (p = active_particles; p; p = p->next)
+	{
+		dist = (p->org[0] - r_origin[0]) * vpn[0]
+		     + (p->org[1] - r_origin[1]) * vpn[1]
+		     + (p->org[2] - r_origin[2]) * vpn[2];
+		if (dist < -8 || dist > cull)	// behind the camera, or swallowed by the fog wall
+		{
+			zpart_skipped++;
+			continue;
+		}
+		scale = (dist < 20) ? 1 + 0.08 : 1 + dist * 0.004;
+		if (quads)
+			scale /= 2.0;
+		scale *= texturescalefactor;
+
+		c = (GLubyte *) &d_8to24table[(int)p->color];
+		v = &zpart_verts[n];
+
+		VectorCopy (p->org, v[0].xyz);
+		v[0].st[0] = 0; v[0].st[1] = 0;
+		VectorMA (p->org, scale, up, v[1].xyz);
+		v[1].st[0] = quads ? 0.5f : 1; v[1].st[1] = 0;
+		if (quads)
+		{
+			VectorMA (v[1].xyz, scale, right, v[2].xyz);
+			v[2].st[0] = 0.5f; v[2].st[1] = 0.5f;
+			VectorMA (p->org, scale, right, v[3].xyz);
+			v[3].st[0] = 0; v[3].st[1] = 0.5f;
+		}
+		else
+		{
+			VectorMA (p->org, scale, right, v[2].xyz);
+			v[2].st[0] = 0; v[2].st[1] = 1;
+		}
+		for (; v < &zpart_verts[n + per]; v++)
+		{
+			v->rgba[0] = c[0]; v->rgba[1] = c[1]; v->rgba[2] = c[2]; v->rgba[3] = 255;
+		}
+		n += per;
+		zpart_drawn++;
+		if (n + per > ZPART_BATCH * 4)
+		{
+			R_FlushParticleBatch (n, prim);
+			n = 0;
+		}
+	}
+	R_FlushParticleBatch (n, prim);
+
+	glDisableClientState (GL_COLOR_ARRAY);
+	glDisableClientState (GL_TEXTURE_COORD_ARRAY);
+	glDisableClientState (GL_VERTEX_ARRAY);
+
+	glDepthMask (GL_TRUE);
+	glDisable (GL_BLEND);
+	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+	glColor3f (1,1,1);
+}
+
+/*
+===============
+Zero: z_partstress N -- benchmark helper, spawns N explosions 200 units in front
+of the camera every frame (start the engine with -particles 32768 to saturate)
+===============
+*/
+cvar_t	z_partstress = {"z_partstress", "0", CVAR_NONE};
+void R_ParticleStress (void)
+{
+	vec3_t	org;
+	int	i;
+	if (z_partstress.value <= 0 || cls.state != ca_connected)
+		return;
+	for (i = 0; i < (int)z_partstress.value; i++)
+	{
+		VectorMA (r_origin, 200, vpn, org);
+		org[0] += (rand () % 160) - 80;
+		org[1] += (rand () % 160) - 80;
+		org[2] += (rand () % 80) - 40;
+		R_ParticleExplosion (org);
+	}
+}
 
 /*
 ===============
