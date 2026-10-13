@@ -984,7 +984,7 @@ int	zpart_drawn, zpart_skipped;	// last frame statistics (r_speeds style)
 
 static void R_FlushParticleBatch (int numverts, GLenum prim)
 {
-	if (!numverts)
+	if (numverts <= 0)
 		return;
 	glVertexPointer (3, GL_FLOAT, sizeof(zpartvert_t), zpart_verts[0].xyz);
 	glTexCoordPointer (2, GL_FLOAT, sizeof(zpartvert_t), zpart_verts[0].st);
@@ -999,7 +999,7 @@ void R_DrawParticles (void)
 	vec3_t		up, right;
 	GLubyte		*c;
 	zpartvert_t	*v;
-	int		n, per, quads;
+	int		n, per, quads, nocull;
 	GLenum		prim;
 	extern	cvar_t	r_particles;
 
@@ -1019,6 +1019,7 @@ void R_DrawParticles (void)
 	prim = quads ? GL_QUADS : GL_TRIANGLES;
 	per = quads ? 4 : 3;
 	cull = Zero_FogCullActive () ? Zero_FogCullDist () : 1e30f;
+	nocull = (z_batchparticles.value == 2);	// review (ChatGPT): batching alone, no culling, for fair A/B
 
 	GL_Bind (particletexture);
 	glEnable (GL_BLEND);
@@ -1026,6 +1027,8 @@ void R_DrawParticles (void)
 	glDepthMask (GL_FALSE);
 
 	GL_ClearBufferBindings ();	// client-side arrays must not read from a bound VBO
+	if (GL_ClientActiveTextureFunc)	// review (ChatGPT): texcoord array must target unit 0
+		GL_ClientActiveTextureFunc (GL_TEXTURE0_ARB);
 	glEnableClientState (GL_VERTEX_ARRAY);
 	glEnableClientState (GL_TEXTURE_COORD_ARRAY);
 	glEnableClientState (GL_COLOR_ARRAY);
@@ -1037,7 +1040,7 @@ void R_DrawParticles (void)
 		dist = (p->org[0] - r_origin[0]) * vpn[0]
 		     + (p->org[1] - r_origin[1]) * vpn[1]
 		     + (p->org[2] - r_origin[2]) * vpn[2];
-		if (dist < -8 || dist > cull)	// behind the camera, or swallowed by the fog wall
+		if (!nocull && (dist < -8 || dist > cull))	// behind the camera, or swallowed by the fog wall
 		{
 			zpart_skipped++;
 			continue;
