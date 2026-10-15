@@ -47,6 +47,7 @@ cvar_t z_lod1_px = {"z_lod1_px", "48", CVAR_ARCHIVE};
 cvar_t z_lod2_px = {"z_lod2_px", "20", CVAR_ARCHIVE};
 cvar_t z_lod_cheap_px = {"z_lod_cheap_px", "12", CVAR_ARCHIVE};
 cvar_t z_lod_debug = {"z_lod_debug", "0", CVAR_NONE};
+cvar_t z_lod_hyst = {"z_lod_hyst", "0.15", CVAR_ARCHIVE};
 
 float Zero_LODThresholdScale (void)
 {
@@ -281,6 +282,7 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_lod2_px);
 	Cvar_RegisterVariable (&z_lod_cheap_px);
 	Cvar_RegisterVariable (&z_lod_debug);
+	Cvar_RegisterVariable (&z_lod_hyst);
 	Cvar_RegisterVariable (&z_fogcull);
 	Cvar_RegisterVariable (&z_fogcull_dist);
 	Cvar_RegisterVariable (&z_fogcull_start);
