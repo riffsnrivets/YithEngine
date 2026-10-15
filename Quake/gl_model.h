@@ -42,6 +42,18 @@ m*_t structures are in-memory
 #define EF_QEX_QUADLIGHT		16	// 2021 rerelease
 #define EF_QEX_PENTALIGHT		32	// 2021 rerelease
 #define EF_QEX_CANDLELIGHT		64	// 2021 rerelease
+#ifndef EF_ZERO_GLOW
+#define EF_ZERO_GLOW			64	// Zero Engine: Glow render mode
+#endif
+#ifndef EF_ZERO_ADDITIVE
+#define EF_ZERO_ADDITIVE		128	// Zero Engine: Additive render mode
+#endif
+#ifndef EF_GLOW
+#define EF_GLOW				EF_ZERO_GLOW
+#endif
+#ifndef EF_ADDITIVE
+#define EF_ADDITIVE			EF_ZERO_ADDITIVE
+#endif
 
 
 /*

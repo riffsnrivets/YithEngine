@@ -637,6 +637,87 @@ void R_SetupView (void)
 
 /*
 =============
+R_GetRenderMode
+=============
+*/
+int R_GetRenderMode (const entity_t *ent)
+{
+	if (!ent || !z_rendermode.value)
+		return kRenderNormal;
+
+	if (ent->effects & EF_ZERO_GLOW)
+	{
+		if (ent->model && ent->model->type == mod_sprite)
+			return kRenderGlow;
+		return kRenderTransAdd;
+	}
+	if (ent->effects & EF_ZERO_ADDITIVE)
+		return kRenderTransAdd;
+	if (ENTALPHA_DECODE(ent->alpha) < 1.0f)
+		return kRenderTransTexture;
+
+	return kRenderNormal;
+}
+
+static int r_active_rendermode = kRenderNormal;
+
+/*
+=============
+R_SetRenderMode
+=============
+*/
+void R_SetRenderMode (int mode)
+{
+	if (r_active_rendermode == mode)
+		return;
+
+	// Exit previous additive fog state if leaving additive/glow
+	if (r_active_rendermode == kRenderTransAdd || r_active_rendermode == kRenderGlow)
+	{
+		if (mode != kRenderTransAdd && mode != kRenderGlow)
+			Fog_StopAdditive ();
+	}
+
+	switch (mode)
+	{
+	case kRenderNormal:
+		glEnable (GL_DEPTH_TEST);
+		glDepthMask (GL_TRUE);
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		glDisable (GL_BLEND);
+		break;
+
+	case kRenderTransTexture: // Mode 3: Alpha
+		glEnable (GL_DEPTH_TEST);
+		glDepthMask (GL_FALSE);
+		glEnable (GL_BLEND);
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		break;
+
+	case kRenderTransAdd: // Mode 1: Additive
+		glEnable (GL_DEPTH_TEST);
+		glDepthMask (GL_FALSE);
+		glEnable (GL_BLEND);
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE);
+		if (r_active_rendermode != kRenderTransAdd && r_active_rendermode != kRenderGlow)
+			Fog_StartAdditive ();
+		break;
+
+	case kRenderGlow: // Mode 2: Glow
+		glDisable (GL_DEPTH_TEST);
+		glDepthMask (GL_FALSE);
+		glEnable (GL_BLEND);
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE);
+		if (r_active_rendermode != kRenderTransAdd && r_active_rendermode != kRenderGlow)
+			Fog_StartAdditive ();
+		break;
+	}
+
+	r_active_rendermode = mode;
+}
+
+/*
+=============
 R_DrawEntitiesOnList
 =============
 */
@@ -647,21 +728,46 @@ void R_DrawEntitiesOnList (qboolean alphapass) //johnfitz -- added parameter
 	if (!r_drawentities.value)
 		return;
 
-	//johnfitz -- sprites are not a special case
+	if (!alphapass)
+	{
+		// Non-alpha pass: draw only opaque entities (mode 0)
+		for (i=0 ; i<cl_numvisedicts ; i++)
+		{
+			currententity = cl_visedicts[i];
+
+			if (R_GetRenderMode (currententity) != kRenderNormal)
+				continue;
+
+			// chasecam
+			if (currententity == &cl_entities[cl.viewentity])
+				currententity->angles[0] *= 0.3;
+
+			switch (currententity->model->type)
+			{
+				case mod_alias:
+					R_DrawAliasModel (currententity);
+					break;
+				case mod_brush:
+					R_DrawBrushModel (currententity);
+					break;
+				case mod_sprite:
+					R_DrawSpriteModel (currententity);
+					break;
+			}
+		}
+		return;
+	}
+
+	// Alpha pass: draw transparent entities grouped by mode for minimal GL state changes
+	// Group 1: Standard alpha entities (mode 3)
 	for (i=0 ; i<cl_numvisedicts ; i++)
 	{
 		currententity = cl_visedicts[i];
-
-		//johnfitz -- if alphapass is true, draw only alpha entites this time
-		//if alphapass is false, draw only nonalpha entities this time
-		if ((ENTALPHA_DECODE(currententity->alpha) < 1 && !alphapass) ||
-			(ENTALPHA_DECODE(currententity->alpha) == 1 && alphapass))
+		if (R_GetRenderMode (currententity) != kRenderTransTexture)
 			continue;
 
-		//johnfitz -- chasecam
 		if (currententity == &cl_entities[cl.viewentity])
 			currententity->angles[0] *= 0.3;
-		//johnfitz
 
 		switch (currententity->model->type)
 		{
@@ -676,6 +782,57 @@ void R_DrawEntitiesOnList (qboolean alphapass) //johnfitz -- added parameter
 				break;
 		}
 	}
+
+	// Group 2: Additive entities (mode 1)
+	for (i=0 ; i<cl_numvisedicts ; i++)
+	{
+		currententity = cl_visedicts[i];
+		if (R_GetRenderMode (currententity) != kRenderTransAdd)
+			continue;
+
+		if (currententity == &cl_entities[cl.viewentity])
+			currententity->angles[0] *= 0.3;
+
+		switch (currententity->model->type)
+		{
+			case mod_alias:
+				R_DrawAliasModel (currententity);
+				break;
+			case mod_brush:
+				R_DrawBrushModel (currententity);
+				break;
+			case mod_sprite:
+				R_DrawSpriteModel (currententity);
+				break;
+		}
+	}
+
+	// Group 3: Glow entities (mode 2)
+	for (i=0 ; i<cl_numvisedicts ; i++)
+	{
+		currententity = cl_visedicts[i];
+		if (R_GetRenderMode (currententity) != kRenderGlow)
+			continue;
+
+		if (currententity == &cl_entities[cl.viewentity])
+			currententity->angles[0] *= 0.3;
+
+		switch (currententity->model->type)
+		{
+			case mod_alias:
+				R_DrawAliasModel (currententity);
+				break;
+			case mod_brush:
+				R_DrawBrushModel (currententity);
+				break;
+			case mod_sprite:
+				R_DrawSpriteModel (currententity);
+				break;
+		}
+	}
+
+	// Restore default render mode
+	R_SetRenderMode (kRenderNormal);
 }
 
 /*
@@ -704,6 +861,7 @@ void R_DrawViewModel (void)
 	glDepthRange (0, 0.3);
 	R_DrawAliasModel (currententity);
 	glDepthRange (0, 1);
+	R_SetRenderMode (kRenderNormal);
 }
 
 /*
@@ -913,6 +1071,9 @@ void R_DrawShadows (void)
 		currententity = cl_visedicts[i];
 
 		if (currententity->model->type != mod_alias)
+			continue;
+
+		if (R_GetRenderMode (currententity) != kRenderNormal)
 			continue;
 
 		if (currententity == &cl.viewent)

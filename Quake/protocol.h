@@ -73,6 +73,20 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define U_TRANS			(1<<15)
 //johnfitz
 
+// Zero Engine: Half-Life style render modes carried in entity effects (1 byte, PROTOCOL_FITZQUAKE)
+#define EF_ZERO_GLOW		64	// 0x40: Glow render mode (sprites: constant screen size, depth test disabled)
+#define EF_ZERO_ADDITIVE	128	// 0x80: Additive render mode (GL_SRC_ALPHA, GL_ONE; depth write disabled)
+#define EF_GLOW			EF_ZERO_GLOW
+#define EF_ADDITIVE		EF_ZERO_ADDITIVE
+
+// Zero Engine: Half-Life / GoldSrc render modes
+typedef enum {
+	kRenderNormal = 0,
+	kRenderTransAdd = 1,
+	kRenderGlow = 2,
+	kRenderTransTexture = 3
+} zrendermode_t;
+
 #define	SU_VIEWHEIGHT	(1<<0)
 #define	SU_IDEALPITCH	(1<<1)
 #define	SU_PUNCH1		(1<<2)

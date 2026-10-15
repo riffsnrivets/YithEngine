@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 //r_sprite.c -- sprite model rendering
 
 #include "quakedef.h"
+#include "zero.h"
 
 /*
 ================
@@ -100,6 +101,40 @@ void R_DrawSpriteModel (entity_t *e)
 	float			*s_up, *s_right;
 	float			angle, sr, cr;
 	float			scale = ENTSCALE_DECODE(e->scale);
+	float			alpha;
+	int				rendermode;
+
+	rendermode = R_GetRenderMode (e);
+	alpha = (r_drawflat_cheatsafe || r_lightmap_cheatsafe) ? 1.0f : ENTALPHA_DECODE(e->alpha);
+	if (alpha <= 0.0f)
+		return;
+
+	// Glow mode adjustments: constant screen size and cheap occlusion
+	if (rendermode == kRenderGlow)
+	{
+		vec3_t v_cam;
+		float dist;
+
+		VectorSubtract (e->origin, r_origin, v_cam);
+		dist = DotProduct (v_cam, vpn);
+		if (dist <= 0.0f)
+			return; // behind camera view plane
+
+		// Cheap occlusion check: if origin is inside solid leaf, skip
+		if (cl.worldmodel)
+		{
+			mleaf_t *leaf = Mod_PointInLeaf (e->origin, cl.worldmodel);
+			if (leaf && leaf->contents == CONTENTS_SOLID)
+				return;
+		}
+
+		// Constant screen size scaling with distance
+		{
+			float ref_dist = (z_glow_dist.value > 1.0f) ? z_glow_dist.value : 256.0f;
+			float glow_dist = q_max (dist, 64.0f);
+			scale *= (glow_dist / ref_dist);
+		}
+	}
 
 	frame = R_GetSpriteFrame (e);
 	psprite = (msprite_t *) currententity->model->cache.data;
@@ -158,13 +193,18 @@ void R_DrawSpriteModel (entity_t *e)
 	if (psprite->type == SPR_ORIENTED)
 		GL_PolygonOffset (OFFSET_DECAL);
 
-	glColor3f (1,1,1);
+	R_SetRenderMode (rendermode);
+	glColor4f (1.0f, 1.0f, 1.0f, alpha);
 
 	GL_DisableMultitexture();
 
 	GL_Bind(frame->gltexture);
 
-	glEnable (GL_ALPHA_TEST);
+	if (rendermode == kRenderNormal || rendermode == kRenderTransTexture)
+		glEnable (GL_ALPHA_TEST);
+	else
+		glDisable (GL_ALPHA_TEST);
+
 	glBegin (GL_TRIANGLE_FAN); //was GL_QUADS, but changed to support r_showtris
 
 	glTexCoord2f (0, frame->tmax);
@@ -188,7 +228,9 @@ void R_DrawSpriteModel (entity_t *e)
 	glVertex3fv (point);
 
 	glEnd ();
-	glDisable (GL_ALPHA_TEST);
+
+	if (rendermode == kRenderNormal || rendermode == kRenderTransTexture)
+		glDisable (GL_ALPHA_TEST);
 
 	//johnfitz: offset decals
 	if (psprite->type == SPR_ORIENTED)

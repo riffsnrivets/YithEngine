@@ -32,6 +32,7 @@ int		sv_protocol = PROTOCOL_FITZQUAKE; //johnfitz
 
 extern qboolean	pr_alpha_supported; //johnfitz
 extern int pr_effects_mask;
+extern int pr_rendermode_offset;
 
 extern cvar_t nomonsters;
 
@@ -606,6 +607,7 @@ void SV_WriteEntitiesToClient (edict_t	*clent, sizebuf_t *msg)
 {
 	int		e, i;
 	int		bits;
+	int		ent_effects;
 	byte	*pvs;
 	vec3_t	org;
 	float	miss;
@@ -693,7 +695,17 @@ void SV_WriteEntitiesToClient (edict_t	*clent, sizebuf_t *msg)
 		if (ent->baseline.frame != ent->v.frame)
 			bits |= U_FRAME;
 
-		if ((ent->baseline.effects ^ (int)ent->v.effects) & pr_effects_mask)
+		ent_effects = (int)ent->v.effects;
+		if (pr_rendermode_offset > 0)
+		{
+			float rm = E_FLOAT(ent, pr_rendermode_offset);
+			if (rm == 1.0f)
+				ent_effects |= EF_ZERO_ADDITIVE;
+			else if (rm == 2.0f)
+				ent_effects |= EF_ZERO_GLOW;
+		}
+
+		if ((ent->baseline.effects ^ ent_effects) & pr_effects_mask)
 			bits |= U_EFFECTS;
 
 		if (ent->baseline.modelindex != ent->v.modelindex)
@@ -709,7 +721,7 @@ void SV_WriteEntitiesToClient (edict_t	*clent, sizebuf_t *msg)
 		}
 
 		//don't send invisible entities unless they have effects
-		if (ent->alpha == ENTALPHA_ZERO && !((int)ent->v.effects & pr_effects_mask))
+		if (ent->alpha == ENTALPHA_ZERO && !(ent_effects & pr_effects_mask))
 			continue;
 		//johnfitz
 
@@ -768,7 +780,7 @@ void SV_WriteEntitiesToClient (edict_t	*clent, sizebuf_t *msg)
 		if (bits & U_SKIN)
 			MSG_WriteByte (msg, ent->v.skin);
 		if (bits & U_EFFECTS)
-			MSG_WriteByte (msg, (int)ent->v.effects & pr_effects_mask);
+			MSG_WriteByte (msg, ent_effects & pr_effects_mask);
 		if (bits & U_ORIGIN1)
 			MSG_WriteCoord (msg, ent->v.origin[0], sv.protocolflags);
 		if (bits & U_ANGLE1)
