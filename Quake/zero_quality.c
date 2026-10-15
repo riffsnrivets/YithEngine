@@ -30,6 +30,7 @@ cvar_t	z_fogcull_start = {"z_fogcull_start", "0.3", CVAR_ARCHIVE};	// fraction o
 cvar_t	z_fogcull_color = {"z_fogcull_color", "0.10 0.11 0.13", CVAR_ARCHIVE};	// used when the map has no fog
 cvar_t	z_quality = {"z_quality", "3", CVAR_ARCHIVE};
 cvar_t	z_autoquality = {"z_autoquality", "1", CVAR_ARCHIVE};
+cvar_t	z_shadow_dist = {"z_shadow_dist", "768", CVAR_ARCHIVE};	/* r_shadows only within this distance, 0 = unlimited */
 cvar_t	z_liquidalpha = {"z_liquidalpha", "1", CVAR_ARCHIVE};	/* 0 = liquids opaque (cheapest), 1 = map/cvar alpha */
 cvar_t	z_targetfps = {"z_targetfps", "60", CVAR_ARCHIVE};
 cvar_t	z_particles = {"z_particles", "1", CVAR_ARCHIVE};
@@ -289,6 +290,7 @@ void Zero_Init (void)
 	Cvar_SetCallback (&z_quality, Zero_Quality_f);
 	Cvar_RegisterVariable (&z_autoquality);
 	Cvar_RegisterVariable (&z_liquidalpha);
+	Cvar_RegisterVariable (&z_shadow_dist);
 	Cvar_RegisterVariable (&z_targetfps);
 	Cvar_RegisterVariable (&z_particles);
 	Cvar_RegisterVariable (&z_rendermode);

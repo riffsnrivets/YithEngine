@@ -1137,7 +1137,7 @@ void R_RenderScene (void)
 	R_ShowTris (); //johnfitz
 
 	R_ShowBoundingBoxes (); //johnfitz
-	ZPROF (ZP_NUMSTAGES);
+	ZPROF (ZP_POST);
 }
 
 static GLuint r_scaleview_texture;
@@ -1275,6 +1275,7 @@ void R_RenderView (void)
 	else if (gl_finish.value)
 		glFinish ();
 
+	ZPROF (ZP_VIEWSETUP);	// Zero
 	R_SetupView (); //johnfitz -- this does everything that should be done once per frame
 
 	//johnfitz -- stereo rendering -- full of hacky goodness
@@ -1314,6 +1315,7 @@ void R_RenderView (void)
 	//johnfitz
 
 	R_ScaleView ();
+	ZPROF (ZP_NUMSTAGES);	// Zero
 
 	//johnfitz -- modified r_speeds output
 	time2 = Sys_DoubleTime ();

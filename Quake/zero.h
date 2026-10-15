@@ -25,7 +25,7 @@ void		Zero_SetPS1Uniform (int loc);
 void		Zero_Bench_f (void);
 
 /* render stage profiler (zero_profile.c) */
-enum { ZP_SETUP, ZP_WORLD, ZP_SHADOWS, ZP_ENTS, ZP_WATER, ZP_ALPHAENTS, ZP_DLIGHTS, ZP_PARTICLES, ZP_VIEWMODEL, ZP_DEBUG, ZP_NUMSTAGES };
+enum { ZP_VIEWSETUP, ZP_SETUP, ZP_WORLD, ZP_SHADOWS, ZP_ENTS, ZP_WATER, ZP_ALPHAENTS, ZP_DLIGHTS, ZP_PARTICLES, ZP_VIEWMODEL, ZP_DEBUG, ZP_POST, ZP_NUMSTAGES };
 extern int	zp_active;
 void		Zero_ProfStageMark (int stage);
 void		Zero_BenchStages_f (void);

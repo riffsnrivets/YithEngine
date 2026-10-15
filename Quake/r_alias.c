@@ -64,6 +64,7 @@ typedef struct {
 } lerpdata_t;
 //johnfitz
 
+extern cvar_t z_shadow_dist;
 static GLuint r_alias_program;
 static qmodel_t *r_alias_drawmodel; /* VBO owner; entity keeps its gameplay model */
 static unsigned int z_lod_counts[5];
@@ -1068,6 +1069,15 @@ void GL_DrawAliasShadow (entity_t *e)
 
 	if (e == &cl.viewent || e->model->flags & MOD_NOSHADOW)
 		return;
+	// Zero: the profiler showed shadows costing more than the models themselves in crowded
+	// scenes (each one does a lightmap trace and a separate draw); far shadows are a few pixels
+	if (z_shadow_dist.value > 0)
+	{
+		vec3_t d;
+		VectorSubtract (e->origin, r_refdef.vieworg, d);
+		if (DotProduct (d, d) > z_shadow_dist.value * z_shadow_dist.value)
+			return;
+	}
 	px = R_AliasScreenRadius (e);
 	if (z_lod.value && (px < 1.5f || px < z_lod_cheap_px.value * Zero_LODThresholdScale ()))
 		return;

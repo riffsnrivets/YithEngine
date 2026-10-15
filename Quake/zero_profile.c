@@ -31,8 +31,8 @@ static zGetQueryObjectui64v_t	qglGetQueryObjectui64v;
 static qboolean	zp_gpu_ok, zp_gpu_checked;
 
 static const char *zp_names[ZP_NUMSTAGES] = {
-	"setup + sky", "world", "shadows", "opaque entities", "water / liquids",
-	"alpha entities", "dlights", "particles", "view model", "debug overlays"
+	"view setup/vis", "scene setup+sky", "world", "shadows", "opaque entities", "water / liquids",
+	"alpha entities", "dlights", "particles", "view model", "debug overlays", "scale/post"
 };
 
 int		zp_active;		/* checked by Zero_ProfStage: one int compare when off */
