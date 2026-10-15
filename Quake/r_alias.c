@@ -67,7 +67,7 @@ typedef struct {
 extern cvar_t z_shadow_dist;
 static GLuint r_alias_program;
 static qmodel_t *r_alias_drawmodel; /* VBO owner; entity keeps its gameplay model */
-static unsigned int z_lod_counts[5];
+static unsigned int z_lod_counts[6]; /* lod0/1/2, cheap, culled, switches */
 
 /* Flushed outside the entity loop, including frames containing no models. */
 void R_AliasLODStats (void)
@@ -81,13 +81,25 @@ void R_AliasLODStats (void)
 	}
 	if (realtime < nextprint)
 		return;
-	Con_Printf ("lod0:%u lod1:%u lod2:%u cheap:%u culled:%u\n",
-		z_lod_counts[0], z_lod_counts[1], z_lod_counts[2], z_lod_counts[3], z_lod_counts[4]);
+	Con_Printf ("lod0:%u lod1:%u lod2:%u cheap:%u culled:%u switches:%u\n",
+		z_lod_counts[0], z_lod_counts[1], z_lod_counts[2], z_lod_counts[3], z_lod_counts[4], z_lod_counts[5]);
 	memset (z_lod_counts, 0, sizeof(z_lod_counts));
 	nextprint = realtime + 1.0;
 }
 
-/* Share one radius calculation between the shadow, normal and showtris passes.
+/* Zero hysteresis deliberately uses the original strict comparison, including
+ * equality. With hysteresis, a reduced state persists THROUGH the upper bound.
+ * A nonpositive threshold always disables that reduction. */
+static qboolean R_AliasBelowThreshold (float px, float threshold, float hyst, qboolean reduced)
+{
+	if (threshold <= 0)
+		return false;
+	if (hyst > 0 && reduced)
+		return px <= threshold * (1.0f + hyst);
+	return px < threshold;
+}
+
+/* Share one radius calculation AND decision between shadow, normal and showtris.
  * rmaxs is the rotation-independent radius calculated from all MDL poses;
  * it already includes the MDL vertex scale. The view weapon is exempt. */
 static float R_AliasScreenRadius (entity_t *e)
@@ -95,10 +107,27 @@ static float R_AliasScreenRadius (entity_t *e)
 	static int projectionframe = -1;
 	static float projection;
 	vec3_t delta;
-	float depth, radius;
+	float depth, radius, scale, hyst;
+	int i, previous;
+	qboolean history;
+	qmodel_t *model;
+
+	history = e->z_lod_model == e->model;
+	if (!history)
+	{
+		e->z_lod_model = e->model;
+		e->z_lod_frame = 0;
+		e->z_lod_level = 0;
+		e->z_lod_cheap = false;
+	}
+	if (e->z_lod_frame == r_framecount + 1)
+		return e->z_lod_px;
+	previous = e->z_lod_level;
+	e->z_lod_level = 0;
+	e->z_lod_px = 1e30f;
 	if (!z_lod.value || e == &cl.viewent)
-		return 1e30f;
-	if (e->z_lod_frame != r_framecount + 1)
+		e->z_lod_cheap = false;
+	else
 	{
 		VectorSubtract (e->origin, r_refdef.vieworg, delta);
 		depth = DotProduct (delta, vpn);
@@ -111,38 +140,51 @@ static float R_AliasScreenRadius (entity_t *e)
 		}
 		/* Avoid reducing objects intersecting the camera plane. */
 		e->z_lod_px = depth > radius && depth > 0 ? radius * projection / depth : 1e30f;
-		e->z_lod_frame = r_framecount + 1;
+		scale = Zero_LODThresholdScale ();
+		hyst = q_max (0.0f, z_lod_hyst.value);
+		e->z_lod_cheap = R_AliasBelowThreshold (e->z_lod_px,
+			z_lod_cheap_px.value * scale, hyst, e->z_lod_cheap);
+		for (i = 1; i >= 0; i--)
+		{
+			if (!R_AliasBelowThreshold (e->z_lod_px,
+				(i ? z_lod2_px.value : z_lod1_px.value) * scale, hyst, previous >= i + 1))
+				continue;
+			model = e->model->lod[i];
+			if (!model || model->needload || !Cache_Check (&model->cache))
+				continue;
+			e->z_lod_level = i + 1;
+			break;
+		}
 	}
+	e->z_lod_frame = r_framecount + 1;
+	if (history && previous != e->z_lod_level && z_lod_debug.value)
+		z_lod_counts[5]++;
 	return e->z_lod_px;
 }
 
 /* Never page optional geometry in from disk in the draw path. Cache pressure
  * simply falls back to a resident, more detailed model. No header pointer is
  * kept across an allocating/reloading operation. */
-static aliashdr_t *R_AliasSelectLOD (entity_t *e, float px, aliashdr_t *base, int *level)
+static aliashdr_t *R_AliasSelectLOD (entity_t *e, aliashdr_t *base, int *level)
 {
-	int i;
-	float scale = Zero_LODThresholdScale ();
 	aliashdr_t *hdr;
 	qmodel_t *model;
 	*level = 0;
 	r_alias_drawmodel = e->model;
-	if (!z_lod.value || e == &cl.viewent)
+	if (!e->z_lod_level)
 		return base;
-	for (i = 1; i >= 0; i--)
+	model = e->model->lod[e->z_lod_level - 1];
+	/* Reacquire the movable cache header for each pass. Never keep its address
+	 * in the entity: an intervening base-model reload may have evicted the LOD.
+	 * On eviction, render the base for the rest of this frame; do not reselect. */
+	hdr = model && !model->needload ? (aliashdr_t *)Cache_Check (&model->cache) : NULL;
+	if (hdr)
 	{
-		if (px >= (i ? z_lod2_px.value : z_lod1_px.value) * scale)
-			continue;
-		model = e->model->lod[i];
-		if (!model || model->needload)
-			continue;
-		hdr = (aliashdr_t *)Cache_Check (&model->cache);
-		if (!hdr)
-			continue;
 		r_alias_drawmodel = model;
-		*level = i + 1;
+		*level = e->z_lod_level;
 		return hdr;
 	}
+	e->z_lod_level = 0;
 	return base;
 }
 
@@ -760,8 +802,8 @@ void R_DrawAliasModel (entity_t *e)
 		if (z_lod_debug.value) z_lod_counts[4]++;
 		return;
 	}
-	cheap = z_lod.value && e != &cl.viewent && px < z_lod_cheap_px.value * Zero_LODThresholdScale ();
-	paliashdr = R_AliasSelectLOD (e, px, paliashdr, &lodlevel);
+	cheap = e->z_lod_cheap;
+	paliashdr = R_AliasSelectLOD (e, paliashdr, &lodlevel);
 	if (cheap)
 	{
 		lerpdata.pose1 = lerpdata.pose2;
@@ -1079,7 +1121,7 @@ void GL_DrawAliasShadow (entity_t *e)
 			return;
 	}
 	px = R_AliasScreenRadius (e);
-	if (z_lod.value && (px < 1.5f || px < z_lod_cheap_px.value * Zero_LODThresholdScale ()))
+	if (z_lod.value && (px < 1.5f || e->z_lod_cheap))
 		return;
 
 	if (R_GetRenderMode (e) != kRenderNormal)
@@ -1092,7 +1134,7 @@ void GL_DrawAliasShadow (entity_t *e)
 	R_SetupAliasFrame (paliashdr, e->frame, &lerpdata);
 	R_SetupEntityTransform (e, &lerpdata);
 	R_LightPoint (e->origin);
-	paliashdr = R_AliasSelectLOD (e, px, paliashdr, &lodlevel);
+	paliashdr = R_AliasSelectLOD (e, paliashdr, &lodlevel);
 	lheight = currententity->origin[2] - lightspot[2];
 
 // set up matrix
@@ -1146,8 +1188,8 @@ void R_DrawAliasModel_ShowTris (entity_t *e)
 	px = R_AliasScreenRadius (e);
 	if (z_lod.value && e != &cl.viewent && px < 1.5f)
 		return;
-	paliashdr = R_AliasSelectLOD (e, px, paliashdr, &lodlevel);
-	if (z_lod.value && e != &cl.viewent && px < z_lod_cheap_px.value * Zero_LODThresholdScale ())
+	paliashdr = R_AliasSelectLOD (e, paliashdr, &lodlevel);
+	if (e->z_lod_cheap)
 	{
 		lerpdata.pose1 = lerpdata.pose2;
 		lerpdata.blend = 1;

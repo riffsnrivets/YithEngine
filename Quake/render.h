@@ -91,8 +91,11 @@ typedef struct entity_s
 	vec3_t					currentorigin;	//johnfitz -- transform lerping
 	vec3_t					previousangles;	//johnfitz -- transform lerping
 	vec3_t					currentangles;	//johnfitz -- transform lerping
-	int z_lod_frame; /* renderer-only screen radius cache, framecount + 1 */
+	int z_lod_frame; /* renderer-only radius AND decision cache, framecount + 1 */
 	float z_lod_px;
+	struct qmodel_s *z_lod_model; /* owner of history; NULL invalidates it */
+	int z_lod_level;
+	qboolean z_lod_cheap;
 } entity_t;
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!

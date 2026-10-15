@@ -633,6 +633,8 @@ void CL_ParseUpdate (int bits)
 	model = cl.model_precache[modnum];
 	if (model != ent->model)
 	{
+		ent->z_lod_model = NULL; /* also catches A -> B -> A between rendered frames */
+		ent->z_lod_frame = 0;
 		ent->model = model;
 	// automatic animation (torches, etc) can be either all together
 	// or randomized
@@ -654,6 +656,8 @@ void CL_ParseUpdate (int bits)
 
 	if ( forcelink )
 	{	// didn't have an update last message
+		ent->z_lod_model = NULL; /* resumed/reused slot, even with the same model */
+		ent->z_lod_frame = 0;
 		VectorCopy (ent->msg_origins[0], ent->msg_origins[1]);
 		VectorCopy (ent->msg_origins[0], ent->origin);
 		VectorCopy (ent->msg_angles[0], ent->msg_angles[1]);

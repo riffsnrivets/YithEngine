@@ -8,6 +8,7 @@
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
 extern cvar_t z_lod, z_lod1_px, z_lod2_px, z_lod_cheap_px, z_lod_debug;
+extern cvar_t z_lod_hyst;
 float Zero_LODThresholdScale (void);
 void R_AliasLODStats (void);
 extern cvar_t z_rendermode, z_addparticles, z_glow_dist;

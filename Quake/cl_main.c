@@ -460,6 +460,8 @@ void CL_RelinkEntities (void)
 		if (ent->msgtime != cl.mtime[0])
 		{
 			ent->model = NULL;
+			ent->z_lod_model = NULL; /* invalidate even if the same model reuses this slot */
+			ent->z_lod_frame = 0;
 			ent->lerpflags |= LERP_RESETMOVE|LERP_RESETANIM; //johnfitz -- next time this entity slot is reused, the lerp will need to be reset
 			continue;
 		}
