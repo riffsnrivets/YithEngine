@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // view.c -- player eye positioning
 
 #include "quakedef.h"
+#include "zero.h"
 
 /*
 
@@ -685,6 +686,49 @@ V_CalcViewRoll
 Roll is induced by movement and damage
 ==============
 */
+static float v_boom_time = 0.0f;
+static float v_boom_roll = 0.0f;
+static float v_boom_pitch = 0.0f;
+
+/*
+==============
+V_ExplosionKick -- Zero: client-side view kick from nearby explosions
+==============
+*/
+void V_ExplosionKick (const vec3_t org)
+{
+	vec3_t		dir, forward, right, up;
+	float		dist, intensity, side_roll, side_pitch;
+	entity_t	*ent;
+
+	if (z_boom.value <= 0.0f || z_boom_shake.value <= 0.0f)
+		return;
+	if (cls.state != ca_connected)
+		return;
+
+	ent = &cl_entities[cl.viewentity];
+	VectorSubtract (org, ent->origin, dir);
+	dist = VectorLength (dir);
+
+	/* radius of shake: 700 units */
+	if (dist >= 700.0f)
+		return;
+
+	intensity = 1.0f - (dist / 700.0f);
+	intensity = intensity * intensity; /* quadratic falloff: punchy close by, subtle far */
+
+	VectorNormalizeFast (dir);
+	AngleVectors (ent->angles, forward, right, up);
+
+	side_roll = DotProduct (dir, right);
+	side_pitch = DotProduct (dir, forward);
+
+	/* subtle view kick: max ~2.5 deg pitch, ~1.8 deg roll */
+	v_boom_pitch = -side_pitch * intensity * 2.5f;
+	v_boom_roll = -side_roll * intensity * 1.8f;
+	v_boom_time = 0.25f;
+}
+
 void V_CalcViewRoll (void)
 {
 	float		side;
@@ -697,6 +741,16 @@ void V_CalcViewRoll (void)
 		r_refdef.viewangles[ROLL] += v_dmg_time/v_kicktime.value*v_dmg_roll;
 		r_refdef.viewangles[PITCH] += v_dmg_time/v_kicktime.value*v_dmg_pitch;
 		v_dmg_time -= host_frametime;
+	}
+
+	if (v_boom_time > 0.0f)
+	{
+		float f = v_boom_time / 0.25f;
+		r_refdef.viewangles[ROLL] += f * v_boom_roll;
+		r_refdef.viewangles[PITCH] += f * v_boom_pitch;
+		v_boom_time -= host_frametime;
+		if (v_boom_time < 0.0f)
+			v_boom_time = 0.0f;
 	}
 
 	if (cl.stats[STAT_HEALTH] <= 0)

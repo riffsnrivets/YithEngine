@@ -73,6 +73,8 @@ typedef struct
 	float	minlight;			// don't add when contributing less
 	int		key;
 	vec3_t	color;				//johnfitz -- lit support via lordhavoc
+	float	duration;			// Zero: boom light duration for color ramp
+	int		is_boom;			// Zero: 1 = explosion (fire), 2 = tarexplosion (tar/slime)
 } dlight_t;
 
 

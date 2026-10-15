@@ -36,6 +36,8 @@ cvar_t	z_particles = {"z_particles", "1", CVAR_ARCHIVE};
 cvar_t	z_rendermode = {"z_rendermode", "1", CVAR_ARCHIVE};
 cvar_t	z_addparticles = {"z_addparticles", "0", CVAR_ARCHIVE};
 cvar_t	z_glow_dist = {"z_glow_dist", "256", CVAR_ARCHIVE};
+cvar_t	z_boom = {"z_boom", "2", CVAR_ARCHIVE};
+cvar_t	z_boom_shake = {"z_boom_shake", "1", CVAR_ARCHIVE};
 cvar_t	z_ps1 = {"z_ps1", "0", CVAR_ARCHIVE};			// PS1 look: vertex snap + affine textures + 15-bit dither
 cvar_t	z_ps1_res = {"z_ps1_res", "240", CVAR_ARCHIVE};		// vertical snap resolution
 cvar_t	z_ps1_depth = {"z_ps1_depth", "31", CVAR_ARCHIVE};	// colour levels per channel (31 = 15-bit)
@@ -127,19 +129,19 @@ static const ztier_t ztiers[4] =
 	{ "0 potato",
 	  "z_fogcull 1; z_fogcull_dist 1100; z_particles 0.25; z_liquidalpha 0; r_scale 2; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 0; r_lerpmove 0; r_waterwarp 0; r_oldwater 1; r_particles 2; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST; z_boom 0\n" },
 	{ "1 low",
 	  "z_liquidalpha 1; z_fogcull 1; z_fogcull_dist 1800; z_particles 0.5; r_scale 1; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 1; r_lerpmove 1; r_waterwarp 0; r_oldwater 1; r_particles 2; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 1\n" },
 	{ "2 medium",
 	  "z_liquidalpha 1; z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 0; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 2\n" },
 	{ "3 high",
 	  "z_liquidalpha 1; z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 1; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 2\n" },
 };
 
 static void Zero_ApplyTier (int tier, qboolean announce)
@@ -270,8 +272,9 @@ static void Zero_Status_f (void)
 	Con_Printf ("tier %s, autoquality %s, target %.0f fps, capacity %.0f fps (work time, ignores fps cap)\n",
 		z_tier_applied >= 0 ? ztiers[z_tier_applied].name : "?",
 		z_autoquality.value ? "on" : "off", z_targetfps.value, z_last_fps);
-	Con_Printf ("fogcull %s (dist %.0f), particles x%.2f\n",
-		Zero_FogCullActive () ? "on" : "off", z_fogcull_dist.value, z_particles.value);
+	Con_Printf ("fogcull %s (dist %.0f), particles x%.2f, boom %d (shake %s)\n",
+		Zero_FogCullActive () ? "on" : "off", z_fogcull_dist.value, z_particles.value,
+		(int)z_boom.value, z_boom_shake.value ? "on" : "off");
 }
 
 void Zero_Init (void)
@@ -294,12 +297,15 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_rendermode);
 	Cvar_RegisterVariable (&z_addparticles);
 	Cvar_RegisterVariable (&z_glow_dist);
+	Cvar_RegisterVariable (&z_boom);
+	Cvar_RegisterVariable (&z_boom_shake);
 	Cvar_RegisterVariable (&z_showquality);
 	Cvar_RegisterVariable (&z_ps1);
 	Cvar_RegisterVariable (&z_ps1_res);
 	Cvar_RegisterVariable (&z_ps1_depth);
 	Cmd_AddCommand ("z_status", Zero_Status_f);
 	Cmd_AddCommand ("z_bench", Zero_Bench_f);
+	Cmd_AddCommand ("z_boomtest", CL_BoomTest_f);
 }
 
 /* ------------------------------------------------------------------ PS1 look */
