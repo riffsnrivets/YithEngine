@@ -732,6 +732,7 @@ void R_DrawAliasModel (entity_t *e)
 {
 	aliashdr_t	*paliashdr;
 	int		anim, skinnum;
+	int		rendermode;
 	gltexture_t	*tx, *fb;
 	lerpdata_t	lerpdata;
 	qboolean	alphatest = !!(e->model->flags & MF_HOLEY);
@@ -792,6 +793,8 @@ void R_DrawAliasModel (entity_t *e)
 	overbright = !!gl_overbright_models.value;
 	shading = true;
 
+	rendermode = R_GetRenderMode (e);
+
 	//
 	// set up for alpha blending
 	//
@@ -801,14 +804,21 @@ void R_DrawAliasModel (entity_t *e)
 		entalpha = ENTALPHA_DECODE(e->alpha);
 	if (entalpha == 0)
 		goto cleanup;
-	if (entalpha < 1)
+
+	R_SetRenderMode (rendermode);
+
+	if (rendermode == kRenderTransAdd || rendermode == kRenderGlow)
+	{
+		overbright = false;
+	}
+	else if (rendermode == kRenderTransTexture)
 	{
 		if (!gl_texture_env_combine) overbright = false; //overbright can't be done in a single pass without combiners
-		glDepthMask(GL_FALSE);
-		glEnable(GL_BLEND);
 	}
 	else if (alphatest)
+	{
 		glEnable (GL_ALPHA_TEST);
+	}
 
 	//
 	// set up lighting
@@ -1016,8 +1026,11 @@ cleanup:
 	glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 	glHint (GL_PERSPECTIVE_CORRECTION_HINT, GL_NICEST);
 	glShadeModel (GL_FLAT);
-	glDepthMask(GL_TRUE);
-	glDisable(GL_BLEND);
+	if (rendermode == kRenderNormal)
+	{
+		glDepthMask(GL_TRUE);
+		glDisable(GL_BLEND);
+	}
 	if (alphatest)
 		glDisable (GL_ALPHA_TEST);
 	glColor3f(1,1,1);
@@ -1058,6 +1071,9 @@ void GL_DrawAliasShadow (entity_t *e)
 	px = R_AliasScreenRadius (e);
 	if (z_lod.value && (px < 1.5f || px < z_lod_cheap_px.value * Zero_LODThresholdScale ()))
 		return;
+
+	if (R_GetRenderMode (e) != kRenderNormal)
+		return; // additive / glow entities don't cast shadows
 
 	entalpha = ENTALPHA_DECODE(e->alpha);
 	if (entalpha == 0) return;

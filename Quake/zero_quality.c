@@ -32,6 +32,9 @@ cvar_t	z_quality = {"z_quality", "3", CVAR_ARCHIVE};
 cvar_t	z_autoquality = {"z_autoquality", "1", CVAR_ARCHIVE};
 cvar_t	z_targetfps = {"z_targetfps", "60", CVAR_ARCHIVE};
 cvar_t	z_particles = {"z_particles", "1", CVAR_ARCHIVE};
+cvar_t	z_rendermode = {"z_rendermode", "1", CVAR_ARCHIVE};
+cvar_t	z_addparticles = {"z_addparticles", "0", CVAR_ARCHIVE};
+cvar_t	z_glow_dist = {"z_glow_dist", "256", CVAR_ARCHIVE};
 cvar_t	z_ps1 = {"z_ps1", "0", CVAR_ARCHIVE};			// PS1 look: vertex snap + affine textures + 15-bit dither
 cvar_t	z_ps1_res = {"z_ps1_res", "240", CVAR_ARCHIVE};		// vertical snap resolution
 cvar_t	z_ps1_depth = {"z_ps1_depth", "31", CVAR_ARCHIVE};	// colour levels per channel (31 = 15-bit)
@@ -286,6 +289,9 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_autoquality);
 	Cvar_RegisterVariable (&z_targetfps);
 	Cvar_RegisterVariable (&z_particles);
+	Cvar_RegisterVariable (&z_rendermode);
+	Cvar_RegisterVariable (&z_addparticles);
+	Cvar_RegisterVariable (&z_glow_dist);
 	Cvar_RegisterVariable (&z_showquality);
 	Cvar_RegisterVariable (&z_ps1);
 	Cvar_RegisterVariable (&z_ps1_res);

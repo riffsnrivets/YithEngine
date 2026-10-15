@@ -10,6 +10,7 @@ extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
 extern cvar_t z_lod, z_lod1_px, z_lod2_px, z_lod_cheap_px, z_lod_debug;
 float Zero_LODThresholdScale (void);
 void R_AliasLODStats (void);
+extern cvar_t z_rendermode, z_addparticles, z_glow_dist;
 
 void		Zero_Init (void);
 void		Zero_Frame (double frametime);
@@ -22,5 +23,9 @@ qboolean	Zero_CullBoxDistance (const vec3_t mins, const vec3_t maxs);
 qboolean	Zero_ParticleSkip (void);
 void		Zero_SetPS1Uniform (int loc);
 void		Zero_Bench_f (void);
+
+struct entity_s;
+int		R_GetRenderMode (const struct entity_s *ent);
+void		R_SetRenderMode (int mode);
 
 #endif

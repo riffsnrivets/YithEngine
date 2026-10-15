@@ -35,6 +35,7 @@ static	ddef_t		*pr_fielddefs;
 static	ddef_t		*pr_globaldefs;
 
 qboolean	pr_alpha_supported; //johnfitz
+int		pr_rendermode_offset = -1; // Zero Engine: rendermode field offset in progs.dat
 int		pr_effects_mask; // only enable 2021 rerelease quad/penta dlights when applicable
 
 dstatement_t	*pr_statements;
@@ -1102,7 +1103,16 @@ static int PR_FindSupportedEffects (void)
 		PR_HasGlobal ("EF_QUADLIGHT", EF_QEX_QUADLIGHT) &&
 		(PR_HasGlobal ("EF_PENTLIGHT", EF_QEX_PENTALIGHT) || PR_HasGlobal ("EF_PENTALIGHT", EF_QEX_PENTALIGHT))
 	;
-	return isqex ? -1 : -1 & ~(EF_QEX_QUADLIGHT|EF_QEX_PENTALIGHT|EF_QEX_CANDLELIGHT);
+	int mask = isqex ? -1 : -1 & ~(EF_QEX_QUADLIGHT|EF_QEX_PENTALIGHT|EF_QEX_CANDLELIGHT);
+	// Always allow Zero Engine render mode effects
+	mask |= EF_ZERO_ADDITIVE;
+	// Zero (Claude review): bit 64 is EF_CANDLELIGHT in 2021 re-release progs. Those set it on
+	// candles, which would then draw as glow sprites; so glow is only available to non-QEX progs.
+	if (isqex)
+		mask &= ~EF_ZERO_GLOW;
+	else
+		mask |= EF_ZERO_GLOW;
+	return mask;
 }
 
 
@@ -1242,6 +1252,7 @@ void PR_LoadProgs (void)
 	}
 
 	pr_alpha_supported = false; //johnfitz
+	pr_rendermode_offset = -1; // Zero Engine
 
 	for (i = 0; i < progs->numfielddefs; i++)
 	{
@@ -1255,6 +1266,10 @@ void PR_LoadProgs (void)
 		if (!strcmp(pr_strings + pr_fielddefs[i].s_name,"alpha"))
 			pr_alpha_supported = true;
 		//johnfitz
+
+		// Zero Engine -- detect rendermode support in progs.dat
+		if (!strcmp(pr_strings + pr_fielddefs[i].s_name, "rendermode"))
+			pr_rendermode_offset = pr_fielddefs[i].ofs;
 	}
 
 	for (i = 0; i < progs->numglobals; i++)

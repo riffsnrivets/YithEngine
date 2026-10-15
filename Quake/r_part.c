@@ -870,6 +870,16 @@ static void R_DrawParticles_Immediate (void)	// Zero: original path, kept for z_
 	glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 	glDepthMask (GL_FALSE); //johnfitz -- fix for particle z-buffer bug
 
+	if (z_addparticles.value)
+	{
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE);
+		Fog_StartAdditive ();
+	}
+	else
+	{
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	}
+
 	if (r_quadparticles.value) //johnitz -- quads save fillrate
 	{
 		glBegin (GL_QUADS);
@@ -955,6 +965,12 @@ static void R_DrawParticles_Immediate (void)	// Zero: original path, kept for z_
 		glEnd ();
 	}
 
+	if (z_addparticles.value)
+	{
+		Fog_StopAdditive ();
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	}
+
 	glDepthMask (GL_TRUE); //johnfitz -- fix for particle z-buffer bug
 	glDisable (GL_BLEND);
 	glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
@@ -1026,6 +1042,16 @@ void R_DrawParticles (void)
 	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 	glDepthMask (GL_FALSE);
 
+	if (z_addparticles.value)
+	{
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE);
+		Fog_StartAdditive ();
+	}
+	else
+	{
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	}
+
 	GL_ClearBufferBindings ();	// client-side arrays must not read from a bound VBO
 	if (GL_ClientActiveTextureFunc)	// review (ChatGPT): texcoord array must target unit 0
 		GL_ClientActiveTextureFunc (GL_TEXTURE0_ARB);
@@ -1082,6 +1108,12 @@ void R_DrawParticles (void)
 		}
 	}
 	R_FlushParticleBatch (n, prim);
+
+	if (z_addparticles.value)
+	{
+		Fog_StopAdditive ();
+		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+	}
 
 	glDisableClientState (GL_COLOR_ARRAY);
 	glDisableClientState (GL_TEXTURE_COORD_ARRAY);

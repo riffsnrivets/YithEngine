@@ -181,6 +181,18 @@ typedef struct client_s
 #define	EF_MUZZLEFLASH 			2
 #define	EF_BRIGHTLIGHT 			4
 #define	EF_DIMLIGHT 			8
+#ifndef EF_ZERO_GLOW
+#define EF_ZERO_GLOW			64	// Zero Engine: Glow render mode
+#endif
+#ifndef EF_ZERO_ADDITIVE
+#define EF_ZERO_ADDITIVE		128	// Zero Engine: Additive render mode
+#endif
+#ifndef EF_GLOW
+#define EF_GLOW				EF_ZERO_GLOW
+#endif
+#ifndef EF_ADDITIVE
+#define EF_ADDITIVE			EF_ZERO_ADDITIVE
+#endif
 
 #define	SPAWNFLAG_NOT_EASY			256
 #define	SPAWNFLAG_NOT_MEDIUM		512
