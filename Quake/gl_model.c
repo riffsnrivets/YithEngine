@@ -3109,9 +3109,22 @@ Mod_SetExtraFlags -- johnfitz -- set up extra flags that aren't in the mdl
 */
 void Mod_SetExtraFlags (qmodel_t *mod)
 {
-	extern cvar_t r_nolerp_list, r_noshadow_list;
+	extern cvar_t r_nolerp_list, r_noshadow_list, z_additive_list, z_glow_list;
 
-	if (!mod || mod->type != mod_alias)
+	if (!mod)
+		return;
+
+	// Zero: Half-Life style render modes chosen per model name, no QuakeC needed
+	if (mod->type == mod_sprite)
+	{
+		mod->flags &= ~(MOD_ZADDITIVE | MOD_ZGLOW);
+		if (nameInList (z_additive_list.string, mod->name))
+			mod->flags |= MOD_ZADDITIVE;
+		if (nameInList (z_glow_list.string, mod->name))
+			mod->flags |= MOD_ZGLOW;
+		return;
+	}
+	if (mod->type != mod_alias)
 		return;
 
 	mod->flags &= (0xFF | MF_HOLEY); //only preserve first byte, plus MF_HOLEY
@@ -3123,6 +3136,12 @@ void Mod_SetExtraFlags (qmodel_t *mod)
 	// noshadow flag
 	if (nameInList(r_noshadow_list.string, mod->name))
 		mod->flags |= MOD_NOSHADOW;
+
+	// Zero: render mode by name
+	if (nameInList (z_additive_list.string, mod->name))
+		mod->flags |= MOD_ZADDITIVE;
+	if (nameInList (z_glow_list.string, mod->name))
+		mod->flags |= MOD_ZGLOW;
 
 	// fullbright hack (TODO: make this a cvar list)
 	if (!strcmp (mod->name, "progs/flame2.mdl") ||
@@ -3468,6 +3487,8 @@ static void Mod_LoadSpriteModel (qmodel_t *mod, void *buffer)
 	}
 
 	mod->type = mod_sprite;
+	mod->flags = 0;
+	Mod_SetExtraFlags (mod);	// Zero: z_additive_list / z_glow_list also apply to sprites
 }
 
 //=============================================================================

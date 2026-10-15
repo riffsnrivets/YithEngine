@@ -417,6 +417,8 @@ typedef enum {mod_brush, mod_sprite, mod_alias} modtype_t;
 #define	MOD_NOLERP		256		//don't lerp when animating
 #define	MOD_NOSHADOW	512		//don't cast a shadow
 #define	MOD_FBRIGHTHACK	1024	//when fullbrights are disabled, use a hack to render this model brighter
+#define	MOD_ZADDITIVE	2048	//Zero: draw additive (z_additive_list)
+#define	MOD_ZGLOW		4096	//Zero: draw as glow sprite (z_glow_list)
 //johnfitz
 
 typedef struct qmodel_s

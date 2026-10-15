@@ -45,6 +45,7 @@ extern cvar_t r_lerpmodels;
 extern cvar_t r_lerpmove;
 extern cvar_t r_nolerp_list;
 extern cvar_t r_noshadow_list;
+extern cvar_t z_additive_list, z_glow_list;
 //johnfitz
 extern cvar_t gl_zfix; // QuakeSpasm z-fighting fix
 
@@ -218,6 +219,10 @@ void R_Init (void)
 	Cvar_SetCallback (&r_nolerp_list, R_Model_ExtraFlags_List_f);
 	Cvar_RegisterVariable (&r_noshadow_list);
 	Cvar_SetCallback (&r_noshadow_list, R_Model_ExtraFlags_List_f);
+	Cvar_RegisterVariable (&z_additive_list);	// Zero
+	Cvar_SetCallback (&z_additive_list, R_Model_ExtraFlags_List_f);
+	Cvar_RegisterVariable (&z_glow_list);
+	Cvar_SetCallback (&z_glow_list, R_Model_ExtraFlags_List_f);
 	//johnfitz
 	Cvar_RegisterVariable (&r_lightmapwide);
 	Cvar_SetROM ("r_lightmapwide", gl_packed_pixels ? "1" : "0");

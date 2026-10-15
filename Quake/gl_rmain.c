@@ -96,6 +96,9 @@ cvar_t	r_showbboxes = {"r_showbboxes", "0", CVAR_NONE};
 cvar_t	r_lerpmodels = {"r_lerpmodels", "1", CVAR_NONE};
 cvar_t	r_lerpmove = {"r_lerpmove", "1", CVAR_NONE};
 cvar_t	r_nolerp_list = {"r_nolerp_list", "progs/flame.mdl,progs/flame2.mdl,progs/braztall.mdl,progs/brazshrt.mdl,progs/longtrch.mdl,progs/flame_pyre.mdl,progs/v_saw.mdl,progs/v_xfist.mdl,progs/h2stuff/newfire.mdl", CVAR_NONE};
+/* Zero: models drawn additive / as glow sprites without any QuakeC change */
+cvar_t	z_additive_list = {"z_additive_list", "progs/s_explod.spr,progs/flame2.mdl,progs/s_bubble.spr", CVAR_ARCHIVE};
+cvar_t	z_glow_list = {"z_glow_list", "progs/s_light.spr", CVAR_ARCHIVE};
 cvar_t	r_noshadow_list = {"r_noshadow_list", "progs/flame2.mdl,progs/flame.mdl,progs/bolt1.mdl,progs/bolt2.mdl,progs/bolt3.mdl,progs/laser.mdl", CVAR_NONE};
 
 extern cvar_t	r_vfog;
@@ -645,13 +648,13 @@ int R_GetRenderMode (const entity_t *ent)
 	if (!ent || !z_rendermode.value)
 		return kRenderNormal;
 
-	if (ent->effects & EF_ZERO_GLOW)
+	if ((ent->effects & EF_ZERO_GLOW) || (ent->model && (ent->model->flags & MOD_ZGLOW)))
 	{
 		if (ent->model && ent->model->type == mod_sprite)
 			return kRenderGlow;
 		return kRenderTransAdd;
 	}
-	if (ent->effects & EF_ZERO_ADDITIVE)
+	if ((ent->effects & EF_ZERO_ADDITIVE) || (ent->model && (ent->model->flags & MOD_ZADDITIVE)))
 		return kRenderTransAdd;
 	if (ENTALPHA_DECODE(ent->alpha) < 1.0f)
 		return kRenderTransTexture;
