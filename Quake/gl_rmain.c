@@ -1098,35 +1098,46 @@ R_RenderScene
 */
 void R_RenderScene (void)
 {
+	ZPROF (ZP_SETUP);	// Zero: stage profiler marks (z_benchstages), free when off
 	R_SetupScene (); //johnfitz -- this does everything that should be done once per call to RenderScene
 
 	Fog_EnableGFog (); //johnfitz
 
 	Sky_DrawSky (); //johnfitz
 
+	ZPROF (ZP_WORLD);
 	R_DrawWorld ();
 
 	S_ExtraUpdate (); // don't let sound get messed up if going slow
 
+	ZPROF (ZP_SHADOWS);
 	R_DrawShadows (); //johnfitz -- render entity shadows
 
+	ZPROF (ZP_ENTS);
 	R_DrawEntitiesOnList (false); //johnfitz -- false means this is the pass for nonalpha entities
 
+	ZPROF (ZP_WATER);
 	R_DrawWorld_Water (); //johnfitz -- drawn here since they might have transparency
 
+	ZPROF (ZP_ALPHAENTS);
 	R_DrawEntitiesOnList (true); //johnfitz -- true means this is the pass for alpha entities
 
+	ZPROF (ZP_DLIGHTS);
 	R_RenderDlights (); //triangle fan dlights -- johnfitz -- moved after water
 
+	ZPROF (ZP_PARTICLES);
 	R_DrawParticles ();
 
 	Fog_DisableGFog (); //johnfitz
 
+	ZPROF (ZP_VIEWMODEL);
 	R_DrawViewModel (); //johnfitz -- moved here from R_RenderView
 
+	ZPROF (ZP_DEBUG);
 	R_ShowTris (); //johnfitz
 
 	R_ShowBoundingBoxes (); //johnfitz
+	ZPROF (ZP_NUMSTAGES);
 }
 
 static GLuint r_scaleview_texture;

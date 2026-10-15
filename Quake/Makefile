@@ -201,7 +201,7 @@ GLOBJS = \
 	gl_rmain.o \
 	gl_fog.o \
 	gl_rmisc.o \
-	r_part.o zero_quality.o zero_bench.o \
+	r_part.o zero_quality.o zero_bench.o zero_profile.o \
 	r_world.o \
 	gl_screen.o \
 	gl_sky.o \

@@ -24,6 +24,13 @@ qboolean	Zero_ParticleSkip (void);
 void		Zero_SetPS1Uniform (int loc);
 void		Zero_Bench_f (void);
 
+/* render stage profiler (zero_profile.c) */
+enum { ZP_SETUP, ZP_WORLD, ZP_SHADOWS, ZP_ENTS, ZP_WATER, ZP_ALPHAENTS, ZP_DLIGHTS, ZP_PARTICLES, ZP_VIEWMODEL, ZP_DEBUG, ZP_NUMSTAGES };
+extern int	zp_active;
+void		Zero_ProfStageMark (int stage);
+void		Zero_BenchStages_f (void);
+#define ZPROF(stage)	do { if (zp_active) Zero_ProfStageMark (stage); } while (0)
+
 struct entity_s;
 int		R_GetRenderMode (const struct entity_s *ent);
 void		R_SetRenderMode (int mode);

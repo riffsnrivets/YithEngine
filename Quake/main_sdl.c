@@ -71,8 +71,10 @@ static quakeparms_t	parms;
 
 #ifdef _WIN32
 /* Zero: on hybrid laptops (Intel + NVIDIA/AMD) ask the driver for the discrete GPU */
+#ifndef ZERO_IGPU_TEST	/* test build: leave the choice to the driver -> integrated GPU on most laptops */
 __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+#endif
 
 /* Zero: single instance guard. Launching a .bat from Explorer could start a second,
    argument-less copy that played the demo loop and locked the exe. A named mutex
