@@ -73,6 +73,18 @@ static quakeparms_t	parms;
 /* Zero: on hybrid laptops (Intel + NVIDIA/AMD) ask the driver for the discrete GPU */
 __declspec(dllexport) unsigned long NvOptimusEnablement = 0x00000001;
 __declspec(dllexport) int AmdPowerXpressRequestHighPerformance = 1;
+
+/* Zero: single instance guard. Launching a .bat from Explorer could start a second,
+   argument-less copy that played the demo loop and locked the exe. A named mutex
+   lets only the first copy run; -multi allows several (e.g. local multiplayer tests).
+   (<windows.h> is already pulled in through the SDL headers on Windows.) */
+static int Zero_AnotherInstanceRunning (void)
+{
+	if (COM_CheckParm ("-multi") || COM_CheckParm ("-dedicated"))
+		return 0;
+	return CreateMutexA (NULL, 0, "ZeroEngine_SingleInstance") != NULL
+		&& GetLastError () == 183 /* ERROR_ALREADY_EXISTS */;
+}
 #endif
 
 int main(int argc, char *argv[])
@@ -94,6 +106,11 @@ int main(int argc, char *argv[])
 	COM_InitArgv(parms.argc, parms.argv);
 
 	isDedicated = (COM_CheckParm("-dedicated") != 0);
+
+#ifdef _WIN32
+	if (Zero_AnotherInstanceRunning ())
+		return 0;	/* the running copy keeps its window and its files */
+#endif
 
 	Sys_InitSDL ();
 
