@@ -378,6 +378,13 @@ void R_BoomExplosion (const vec3_t org, qboolean is_tar)
 	num_flash = (tier >= 2) ? 2 : 1;
 	num_sparks = (tier >= 2) ? 28 : 12;
 	num_smoke = (tier >= 2) ? 10 : 5;
+	/* Zero (Claude review): with square particles (r_particles 2, low tiers) smoke puffs
+	   read as grey tiles, so they are left out there */
+	{
+		extern cvar_t r_particles;
+		if (r_particles.value == 2)
+			num_smoke = 0;
+	}
 
 	/* 1. Core flash: bright additive quad expanding and fading in ~0.10s */
 	for (i = 0; i < num_flash; i++)
@@ -476,7 +483,7 @@ void R_BoomExplosion (const vec3_t org, qboolean is_tar)
 		if (is_tar)
 			p->color = 155 + (rand() % 4);
 		else
-			p->color = 9 + (rand() % 5);
+			p->color = 4 + (rand() % 4);	/* darker grey: light grey read as cotton balls */
 	}
 }
 
@@ -1104,7 +1111,7 @@ static void R_GetParticleGeometry (const particle_t *p, float dist, qboolean qua
 		float grow = 2.8f + p->ramp * 5.0f;
 		float f = CLAMP (0.0f, (p->die - cl.time) / 0.70f, 1.0f);
 		pscale = base_scale * grow;
-		alpha = f * 0.65f;
+		alpha = f * 0.5f;
 		out_rgba[3] = (GLubyte)(alpha * 255);
 		/* center quad around origin */
 		VectorMA (out_org, -0.5f * pscale, (float *)up, out_org);
