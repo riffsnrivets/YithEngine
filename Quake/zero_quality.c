@@ -30,6 +30,7 @@ cvar_t	z_fogcull_start = {"z_fogcull_start", "0.3", CVAR_ARCHIVE};	// fraction o
 cvar_t	z_fogcull_color = {"z_fogcull_color", "0.10 0.11 0.13", CVAR_ARCHIVE};	// used when the map has no fog
 cvar_t	z_quality = {"z_quality", "3", CVAR_ARCHIVE};
 cvar_t	z_autoquality = {"z_autoquality", "1", CVAR_ARCHIVE};
+cvar_t	z_liquidalpha = {"z_liquidalpha", "1", CVAR_ARCHIVE};	/* 0 = liquids opaque (cheapest), 1 = map/cvar alpha */
 cvar_t	z_targetfps = {"z_targetfps", "60", CVAR_ARCHIVE};
 cvar_t	z_particles = {"z_particles", "1", CVAR_ARCHIVE};
 cvar_t	z_rendermode = {"z_rendermode", "1", CVAR_ARCHIVE};
@@ -124,19 +125,19 @@ typedef struct
 static const ztier_t ztiers[4] =
 {
 	{ "0 potato",
-	  "z_fogcull 1; z_fogcull_dist 1100; z_particles 0.25; r_scale 2; r_dynamic 0; gl_flashblend 1; "
+	  "z_fogcull 1; z_fogcull_dist 1100; z_particles 0.25; z_liquidalpha 0; r_scale 2; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 0; r_lerpmove 0; r_waterwarp 0; r_oldwater 1; r_particles 2; "
 	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST\n" },
 	{ "1 low",
-	  "z_fogcull 1; z_fogcull_dist 1800; z_particles 0.5; r_scale 1; r_dynamic 0; gl_flashblend 1; "
+	  "z_liquidalpha 1; z_fogcull 1; z_fogcull_dist 1800; z_particles 0.5; r_scale 1; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 1; r_lerpmove 1; r_waterwarp 0; r_oldwater 1; r_particles 2; "
 	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
 	{ "2 medium",
-	  "z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 0; "
+	  "z_liquidalpha 1; z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 0; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
 	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
 	{ "3 high",
-	  "z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 1; "
+	  "z_liquidalpha 1; z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 1; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
 	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR\n" },
 };
@@ -287,6 +288,7 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_quality);
 	Cvar_SetCallback (&z_quality, Zero_Quality_f);
 	Cvar_RegisterVariable (&z_autoquality);
+	Cvar_RegisterVariable (&z_liquidalpha);
 	Cvar_RegisterVariable (&z_targetfps);
 	Cvar_RegisterVariable (&z_particles);
 	Cvar_RegisterVariable (&z_rendermode);

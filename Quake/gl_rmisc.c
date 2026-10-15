@@ -148,6 +148,10 @@ GL_WaterAlphaForSurfface -- ericw
 */
 float GL_WaterAlphaForSurface (msurface_t *fa)
 {
+	extern cvar_t z_liquidalpha;
+	/* Zero: the potato tier draws liquids opaque -- no blending, no overdraw behind them */
+	if (!z_liquidalpha.value)
+		return 1;
 	if (fa->flags & SURF_DRAWLAVA)
 		return map_lavaalpha > 0 ? map_lavaalpha : map_wateralpha;
 	else if (fa->flags & SURF_DRAWTELE)
