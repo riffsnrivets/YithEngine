@@ -97,7 +97,8 @@ static void ZB_RunChunk (zbpass_t *pass, int explosions, int count, int round)
 		t0 = Sys_DoubleTime ();
 		GL_BeginRendering (&glx, &gly, &glwidth, &glheight);
 		R_RenderView ();
-		GL_EndRendering ();
+		/* no buffer swap while timing: vsync / the compositor would quantize every
+		   frame to the refresh rate and hide the real rendering cost */
 		glFinish ();
 		dt = Sys_DoubleTime () - t0;
 		pass->times[pass->nframes++] = dt;
@@ -105,6 +106,7 @@ static void ZB_RunChunk (zbpass_t *pass, int explosions, int count, int round)
 		if (pass->particles)
 			pass->drawnsum += (pass->batch == 0) ? pass->particles : zpart_drawn;
 	}
+	GL_EndRendering ();	/* show the last frame so the screen is not frozen */
 }
 
 void Zero_Bench_f (void)
@@ -165,7 +167,7 @@ void Zero_Bench_f (void)
 			p->name, p->avg_fps, p->low1_fps, p->worst_ms, p->particles, p->drawn,
 			1000.0 / p->avg_fps - 1000.0 / zb_pass[0].avg_fps);
 	}
-	Con_Printf ("cost ms = extra milliseconds per frame compared to the world-only pass\n");
+	Con_Printf ("cost ms = extra milliseconds per frame compared to the world-only pass (render only, no swap/vsync)\n");
 
 	/* leave the scene as it was */
 	R_ClearParticles ();
