@@ -409,6 +409,8 @@ typedef enum {mod_brush, mod_sprite, mod_alias} modtype_t;
 
 typedef struct qmodel_s
 {
+	struct qmodel_s *lod[2];
+	qboolean lod_checked;
 	char		name[MAX_QPATH];
 	unsigned int	path_id;		// path id of the game directory
 							// that this model came from
@@ -508,6 +510,7 @@ void	Mod_Init (void);
 void	Mod_ClearAll (void);
 void	Mod_ResetAll (void); // for gamedir changes (Host_Game_f)
 qmodel_t *Mod_ForName (const char *name, qboolean crash);
+qmodel_t *Mod_KnownModel (int index); /* includes optional, non-network LODs */
 void	*Mod_Extradata (qmodel_t *mod);	// handles caching
 void	Mod_TouchModel (const char *name);
 

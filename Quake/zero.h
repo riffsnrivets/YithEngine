@@ -7,6 +7,9 @@
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
+extern cvar_t z_lod, z_lod1_px, z_lod2_px, z_lod_cheap_px, z_lod_debug;
+float Zero_LODThresholdScale (void);
+void R_AliasLODStats (void);
 
 void		Zero_Init (void);
 void		Zero_Frame (double frametime);
