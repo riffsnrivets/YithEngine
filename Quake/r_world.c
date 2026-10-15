@@ -366,10 +366,12 @@ R_FlushBatch
 Draw the current batch if non-empty and clears it, ready for more R_BatchSurface calls.
 ================
 */
+int	zp_world_draws;	// Zero: draw calls issued by the world batcher (z_benchstages)
 static void R_FlushBatch (void)
 {
 	if (num_vbo_indices > 0)
 	{
+		zp_world_draws++;
 		glDrawElements (GL_TRIANGLES, num_vbo_indices, GL_UNSIGNED_INT, vbo_indices);
 		num_vbo_indices = 0;
 	}

@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // r_brush.c: brush model rendering. renamed from r_surf.c
 
 #include "quakedef.h"
+#include "zero.h"
 
 extern cvar_t gl_fullbrights, r_drawflat, gl_overbright, r_oldwater; //johnfitz
 extern cvar_t gl_zfix; // QuakeSpasm z-fighting fix
@@ -134,6 +135,8 @@ void R_DrawBrushModel (entity_t *e)
 	mplane_t	*pplane;
 	qmodel_t	*clmodel;
 
+	if (e->z_merged_frame == r_framecount)
+		return;	// Zero: already drawn inside the world batches
 	if (R_CullModelForEntity(e))
 		return;
 
@@ -1026,3 +1029,83 @@ void R_RebuildAllLightmaps (void)
 				 type, lightmaps[i].data);
 	}
 }
+
+int Zero_NumLightmaps (void)	// Zero: for z_benchstages
+{
+	return lightmap_count;
+}
+
+/*
+=================
+Zero_MergeStaticBrushModels
+
+Brush entities that sit where the map placed them (doors at rest, func_wall,
+func_illusionary, buttons...) do not need their own matrix and their own draw
+calls: their surfaces live in the world model already, so they are added to the
+world texture chains and drawn in the same batches. The profiler showed a
+generated map spending 100 draw calls per frame on these against 9 for the world.
+Moving, rotated, scaled, translucent, animated or special render mode entities
+keep the normal path.
+=================
+*/
+cvar_t	z_mergebmodels = {"z_mergebmodels", "1", CVAR_ARCHIVE};
+
+void Zero_MergeStaticBrushModels (void)
+{
+	int		i, j, k;
+	entity_t	*e;
+	qmodel_t	*m;
+	msurface_t	*psurf;
+	float		dot;
+	extern cvar_t	gl_zfix;
+
+	if (!z_mergebmodels.value || gl_zfix.value || !r_drawentities.value)
+		return;
+
+	for (i = 0; i < cl_numvisedicts; i++)
+	{
+		e = cl_visedicts[i];
+		m = e->model;
+		if (e->z_merged_frame == r_framecount)
+			continue;	// static entities can appear twice in cl_visedicts (efrags re-added on repeated renders)
+		if (!m || m->type != mod_brush || m->name[0] != '*' || m->firstmodelsurface == 0)
+			continue;
+		if (e->origin[0] || e->origin[1] || e->origin[2] || e->angles[0] || e->angles[1] || e->angles[2])
+			continue;
+		if (e->frame || (e->scale && e->scale != ENTSCALE_DEFAULT) || ENTALPHA_DECODE (e->alpha) < 1)
+			continue;
+		if (R_GetRenderMode (e) != kRenderNormal || e == &cl_entities[cl.viewentity])
+			continue;
+		if (R_CullModelForEntity (e))
+		{
+			e->z_merged_frame = r_framecount;	// invisible anyway
+			continue;
+		}
+
+		if (!gl_flashblend.value)
+			for (k = 0; k < MAX_DLIGHTS; k++)
+			{
+				if (cl_dlights[k].die < cl.time || !cl_dlights[k].radius)
+					continue;
+				R_MarkLights (&cl_dlights[k], k, m->nodes + m->hulls[0].firstclipnode);
+			}
+
+		psurf = &m->surfaces[m->firstmodelsurface];
+		for (j = 0; j < m->nummodelsurfaces; j++, psurf++)
+		{
+			dot = DotProduct (r_refdef.vieworg, psurf->plane->normal) - psurf->plane->dist;
+			if (psurf->visframe == r_visframecount)
+				continue;	// two entities sharing one submodel: chain each surface once (a double link loops forever)
+			if (((psurf->flags & SURF_PLANEBACK) && (dot < -BACKFACE_EPSILON)) ||
+				(!(psurf->flags & SURF_PLANEBACK) && (dot > BACKFACE_EPSILON)))
+			{
+				psurf->visframe = r_visframecount;
+				R_ChainSurface (psurf, chain_world);
+				R_RenderDynamicLightmaps (psurf);
+				rs_brushpolys++;
+			}
+		}
+		e->z_merged_frame = r_framecount;
+	}
+}
+

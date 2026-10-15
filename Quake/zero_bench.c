@@ -74,6 +74,7 @@ typedef struct
 #define ZB_PASSES	4
 #define ZB_ROUNDS	4
 static zbpass_t zb_pass[ZB_PASSES];
+static int	zb_numvis;
 
 /* draw `count` frames of one pass; the yaw covers a full circle each round,
    shifted a little per round so the rounds do not repeat the exact same views */
@@ -86,6 +87,7 @@ static void ZB_RunChunk (zbpass_t *pass, int explosions, int count, int round)
 	pass->particles = ZB_SpawnField (pass->batch < 0 ? 0 : explosions);
 
 	/* warm-up frame: state changes caused by switching passes are not timed */
+	cl_numvisedicts = zb_numvis;
 	GL_BeginRendering (&glx, &gly, &glwidth, &glheight);
 	R_RenderView ();
 	GL_EndRendering ();
@@ -93,6 +95,7 @@ static void ZB_RunChunk (zbpass_t *pass, int explosions, int count, int round)
 
 	for (i = 0; i < count; i++)
 	{
+		cl_numvisedicts = zb_numvis;	/* see z_benchstages: efrags re-add static entities on every render */
 		r_refdef.viewangles[1] = (i + round / (double)ZB_ROUNDS) / count * 360.0;
 		t0 = Sys_DoubleTime ();
 		GL_BeginRendering (&glx, &gly, &glwidth, &glheight);
@@ -137,6 +140,7 @@ void Zero_Bench_f (void)
 	Cvar_SetValueQuick (&z_boom, 0);	/* classic 1024-particle explosions: same field as all earlier runs */
 
 	memset (zb_pass, 0, sizeof (zb_pass));
+	zb_numvis = cl_numvisedicts;
 	for (i = 0; i < ZB_PASSES; i++)
 	{
 		zb_pass[i].name = names[i];
@@ -172,6 +176,7 @@ void Zero_Bench_f (void)
 	Con_Printf ("cost ms = extra milliseconds per frame compared to the world-only pass (render only, no swap/vsync)\n");
 
 	/* leave the scene as it was */
+	cl_numvisedicts = zb_numvis;
 	R_ClearParticles ();
 	VectorCopy (old_angles, r_refdef.viewangles);
 	Cvar_SetValueQuick (&z_batchparticles, old_batch);

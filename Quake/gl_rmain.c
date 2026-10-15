@@ -613,6 +613,7 @@ void R_SetupView (void)
 	R_SetFrustum (r_fovx, r_fovy); //johnfitz -- use r_fov* vars
 
 	R_MarkSurfaces (); //johnfitz -- create texture chains from PVS
+	Zero_MergeStaticBrushModels ();	// Zero: static doors/walls join the world batches
 
 	R_UpdateWarpTextures (); //johnfitz -- do this before R_Clear
 

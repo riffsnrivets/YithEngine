@@ -226,6 +226,7 @@ void R_Init (void)
 	Cvar_RegisterVariable (&z_additive_list);	// Zero
 	Cvar_SetCallback (&z_additive_list, R_Model_ExtraFlags_List_f);
 	Cvar_RegisterVariable (&z_glow_list);
+	{ extern cvar_t z_mergebmodels; Cvar_RegisterVariable (&z_mergebmodels); }
 	Cvar_SetCallback (&z_glow_list, R_Model_ExtraFlags_List_f);
 	//johnfitz
 	Cvar_RegisterVariable (&r_lightmapwide);

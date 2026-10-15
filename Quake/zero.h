@@ -26,6 +26,7 @@ qboolean	Zero_ParticleSkip (void);
 void		Zero_SetPS1Uniform (int loc);
 void		Zero_Bench_f (void);
 void		CL_BoomTest_f (void);
+void		Zero_MergeStaticBrushModels (void);
 void		V_ExplosionKick (const vec3_t org);
 void		R_BoomExplosion (const vec3_t org, qboolean is_tar);
 

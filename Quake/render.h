@@ -96,6 +96,7 @@ typedef struct entity_s
 	struct qmodel_s *z_lod_model; /* owner of history; NULL invalidates it */
 	int z_lod_level;
 	qboolean z_lod_cheap;
+	int	z_merged_frame;	/* Zero: static brush model drawn with the world this frame */
 } entity_t;
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!
