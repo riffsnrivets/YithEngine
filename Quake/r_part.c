@@ -1195,3 +1195,22 @@ void R_DrawParticles_ShowTris (void)
 	}
 }
 
+
+/*
+===============
+Zero: helpers for z_bench (zero_bench.c) -- the particle lists are static here
+===============
+*/
+int Zero_BenchSpreadParticles (float dt)
+{
+	particle_t	*p;
+	int		count = 0;
+	for (p = active_particles; p; p = p->next, count++)
+		VectorMA (p->org, dt, p->vel, p->org);
+	return count;
+}
+
+int Zero_NumParticles (void)
+{
+	return r_numparticles;
+}

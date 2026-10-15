@@ -360,7 +360,19 @@ void Sys_Quit (void)
 
 double Sys_DoubleTime (void)
 {
+	/* Zero: high resolution timer. SDL_GetTicks() only has 1 ms steps, which makes
+	   frame pacing jitter at high frame rates and makes per-frame timing useless */
+#if SDL_VERSION_ATLEAST(2,0,0)
+	static Uint64	freq, start;
+	if (!freq)
+	{
+		freq = SDL_GetPerformanceFrequency ();
+		start = SDL_GetPerformanceCounter ();
+	}
+	return (double)(SDL_GetPerformanceCounter () - start) / (double)freq;
+#else
 	return SDL_GetTicks() / 1000.0;
+#endif
 }
 
 const char *Sys_ConsoleInput (void)

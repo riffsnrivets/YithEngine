@@ -273,6 +273,7 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_ps1_res);
 	Cvar_RegisterVariable (&z_ps1_depth);
 	Cmd_AddCommand ("z_status", Zero_Status_f);
+	Cmd_AddCommand ("z_bench", Zero_Bench_f);
 }
 
 /* ------------------------------------------------------------------ PS1 look */
