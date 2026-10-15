@@ -549,7 +549,7 @@ static void GLMesh_LoadVertexBuffer (qmodel_t *m, const aliashdr_t *hdr)
 ================
 GLMesh_LoadVertexBuffers
 
-Loop over all precached alias models, and upload each one to a VBO.
+Upload all resident alias models, including optional LODs outside model_precache.
 ================
 */
 void GLMesh_LoadVertexBuffers (void)
@@ -561,12 +561,12 @@ void GLMesh_LoadVertexBuffers (void)
 	if (!gl_glsl_alias_able)
 		return;
 
-	for (j = 1; j < MAX_MODELS; j++)
+	for (j = 0; (m = Mod_KnownModel (j)) != NULL; j++)
 	{
-		if (!(m = cl.model_precache[j])) break;
 		if (m->type != mod_alias) continue;
 
-		hdr = (const aliashdr_t *) Mod_Extradata (m);
+		hdr = (const aliashdr_t *) Cache_Check (&m->cache);
+		if (!hdr) continue; /* reloaded models upload themselves when needed */
 		
 		GLMesh_LoadVertexBuffer (m, hdr);
 	}
@@ -587,9 +587,8 @@ void GLMesh_DeleteVertexBuffers (void)
 	if (!gl_glsl_alias_able)
 		return;
 
-	for (j = 1; j < MAX_MODELS; j++)
+	for (j = 0; (m = Mod_KnownModel (j)) != NULL; j++)
 	{
-		if (!(m = cl.model_precache[j])) break;
 		if (m->type != mod_alias) continue;
 		
 		GL_DeleteBuffersFunc (1, &m->meshvbo);

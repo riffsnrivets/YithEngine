@@ -38,6 +38,17 @@ cvar_t	z_ps1_depth = {"z_ps1_depth", "31", CVAR_ARCHIVE};	// colour levels per c
 cvar_t	z_showquality = {"z_showquality", "0", CVAR_NONE};
 
 static int	z_tier_applied = -1;
+cvar_t z_lod = {"z_lod", "1", CVAR_ARCHIVE};
+cvar_t z_lod1_px = {"z_lod1_px", "48", CVAR_ARCHIVE};
+cvar_t z_lod2_px = {"z_lod2_px", "20", CVAR_ARCHIVE};
+cvar_t z_lod_cheap_px = {"z_lod_cheap_px", "12", CVAR_ARCHIVE};
+cvar_t z_lod_debug = {"z_lod_debug", "0", CVAR_NONE};
+
+float Zero_LODThresholdScale (void)
+{
+	static const float scales[4] = {2.0f, 1.5f, 1.25f, 1.0f};
+	return scales[(int)CLAMP (0.0f, z_quality.value, 3.0f)];
+}
 static double	z_acc_time;		// seconds accumulated in the current measuring window
 static int	z_acc_frames;
 static int	z_good_windows;
@@ -188,6 +199,8 @@ void Zero_Frame (double frametime)
 	static double warmup_until;
 	float fps, target;
 
+	R_AliasLODStats ();
+
 	if (z_tier_applied < 0)
 	{
 		if (z_autoquality.value && z_guessed_tier >= 0)
@@ -259,6 +272,11 @@ static void Zero_Status_f (void)
 
 void Zero_Init (void)
 {
+	Cvar_RegisterVariable (&z_lod);
+	Cvar_RegisterVariable (&z_lod1_px);
+	Cvar_RegisterVariable (&z_lod2_px);
+	Cvar_RegisterVariable (&z_lod_cheap_px);
+	Cvar_RegisterVariable (&z_lod_debug);
 	Cvar_RegisterVariable (&z_fogcull);
 	Cvar_RegisterVariable (&z_fogcull_dist);
 	Cvar_RegisterVariable (&z_fogcull_start);

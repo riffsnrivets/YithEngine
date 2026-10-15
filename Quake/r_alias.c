@@ -65,6 +65,85 @@ typedef struct {
 //johnfitz
 
 static GLuint r_alias_program;
+static qmodel_t *r_alias_drawmodel; /* VBO owner; entity keeps its gameplay model */
+static unsigned int z_lod_counts[5];
+
+/* Flushed outside the entity loop, including frames containing no models. */
+void R_AliasLODStats (void)
+{
+	static double nextprint;
+	if (!z_lod_debug.value)
+	{
+		memset (z_lod_counts, 0, sizeof(z_lod_counts));
+		nextprint = realtime + 1.0;
+		return;
+	}
+	if (realtime < nextprint)
+		return;
+	Con_Printf ("lod0:%u lod1:%u lod2:%u cheap:%u culled:%u\n",
+		z_lod_counts[0], z_lod_counts[1], z_lod_counts[2], z_lod_counts[3], z_lod_counts[4]);
+	memset (z_lod_counts, 0, sizeof(z_lod_counts));
+	nextprint = realtime + 1.0;
+}
+
+/* Share one radius calculation between the shadow, normal and showtris passes.
+ * rmaxs is the rotation-independent radius calculated from all MDL poses;
+ * it already includes the MDL vertex scale. The view weapon is exempt. */
+static float R_AliasScreenRadius (entity_t *e)
+{
+	static int projectionframe = -1;
+	static float projection;
+	vec3_t delta;
+	float depth, radius;
+	if (!z_lod.value || e == &cl.viewent)
+		return 1e30f;
+	if (e->z_lod_frame != r_framecount + 1)
+	{
+		VectorSubtract (e->origin, r_refdef.vieworg, delta);
+		depth = DotProduct (delta, vpn);
+		radius = e->model->rmaxs[0] * ENTSCALE_DECODE (e->scale);
+		if (projectionframe != r_framecount)
+		{
+			projection = r_refdef.vrect.width * 0.5f /
+				tan (CLAMP (1.0f, r_refdef.fov_x, 179.0f) * (M_PI / 360.0f));
+			projectionframe = r_framecount;
+		}
+		/* Avoid reducing objects intersecting the camera plane. */
+		e->z_lod_px = depth > radius && depth > 0 ? radius * projection / depth : 1e30f;
+		e->z_lod_frame = r_framecount + 1;
+	}
+	return e->z_lod_px;
+}
+
+/* Never page optional geometry in from disk in the draw path. Cache pressure
+ * simply falls back to a resident, more detailed model. No header pointer is
+ * kept across an allocating/reloading operation. */
+static aliashdr_t *R_AliasSelectLOD (entity_t *e, float px, aliashdr_t *base, int *level)
+{
+	int i;
+	float scale = Zero_LODThresholdScale ();
+	aliashdr_t *hdr;
+	qmodel_t *model;
+	*level = 0;
+	r_alias_drawmodel = e->model;
+	if (!z_lod.value || e == &cl.viewent)
+		return base;
+	for (i = 1; i >= 0; i--)
+	{
+		if (px >= (i ? z_lod2_px.value : z_lod1_px.value) * scale)
+			continue;
+		model = e->model->lod[i];
+		if (!model || model->needload)
+			continue;
+		hdr = (aliashdr_t *)Cache_Check (&model->cache);
+		if (!hdr)
+			continue;
+		r_alias_drawmodel = model;
+		*level = i + 1;
+		return hdr;
+	}
+	return base;
+}
 
 // uniforms used in vert shader
 static GLint  blendLoc;
@@ -96,7 +175,7 @@ model and pose.
 static void *GLARB_GetXYZOffset (aliashdr_t *hdr, int pose)
 {
 	const int xyzoffs = offsetof (meshxyz_t, xyz);
-	return (void *) (currententity->model->vboxyzofs + (hdr->numverts_vbo * pose * sizeof (meshxyz_t)) + xyzoffs);
+	return (void *) (r_alias_drawmodel->vboxyzofs + (hdr->numverts_vbo * pose * sizeof (meshxyz_t)) + xyzoffs);
 }
 
 /*
@@ -110,7 +189,7 @@ given model and pose.
 static void *GLARB_GetNormalOffset (aliashdr_t *hdr, int pose)
 {
 	const int normaloffs = offsetof (meshxyz_t, normal);
-	return (void *)(currententity->model->vboxyzofs + (hdr->numverts_vbo * pose * sizeof (meshxyz_t)) + normaloffs);
+	return (void *)(r_alias_drawmodel->vboxyzofs + (hdr->numverts_vbo * pose * sizeof (meshxyz_t)) + normaloffs);
 }
 
 /*
@@ -255,8 +334,8 @@ void GL_DrawAliasFrame_GLSL (aliashdr_t *paliashdr, lerpdata_t lerpdata, gltextu
 
 	GL_UseProgramFunc (r_alias_program);
 
-	GL_BindBuffer (GL_ARRAY_BUFFER, currententity->model->meshvbo);
-	GL_BindBuffer (GL_ELEMENT_ARRAY_BUFFER, currententity->model->meshindexesvbo);
+	GL_BindBuffer (GL_ARRAY_BUFFER, r_alias_drawmodel->meshvbo);
+	GL_BindBuffer (GL_ELEMENT_ARRAY_BUFFER, r_alias_drawmodel->meshindexesvbo);
 
 	GL_EnableVertexAttribArrayFunc (texCoordsAttrIndex);
 	GL_EnableVertexAttribArrayFunc (pose1VertexAttrIndex);
@@ -264,7 +343,7 @@ void GL_DrawAliasFrame_GLSL (aliashdr_t *paliashdr, lerpdata_t lerpdata, gltextu
 	GL_EnableVertexAttribArrayFunc (pose1NormalAttrIndex);
 	GL_EnableVertexAttribArrayFunc (pose2NormalAttrIndex);
 
-	GL_VertexAttribPointerFunc (texCoordsAttrIndex, 2, GL_FLOAT, GL_FALSE, 0, (void *)(intptr_t)currententity->model->vbostofs);
+	GL_VertexAttribPointerFunc (texCoordsAttrIndex, 2, GL_FLOAT, GL_FALSE, 0, (void *)(intptr_t)r_alias_drawmodel->vbostofs);
 	GL_VertexAttribPointerFunc (pose1VertexAttrIndex, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof (meshxyz_t), GLARB_GetXYZOffset (paliashdr, lerpdata.pose1));
 	GL_VertexAttribPointerFunc (pose2VertexAttrIndex, 4, GL_UNSIGNED_BYTE, GL_FALSE, sizeof (meshxyz_t), GLARB_GetXYZOffset (paliashdr, lerpdata.pose2));
 // GL_TRUE to normalize the signed bytes to [-1 .. 1]
@@ -293,7 +372,7 @@ void GL_DrawAliasFrame_GLSL (aliashdr_t *paliashdr, lerpdata_t lerpdata, gltextu
 	}
 
 // draw
-	glDrawElements (GL_TRIANGLES, paliashdr->numindexes, GL_UNSIGNED_SHORT, (void *)(intptr_t)currententity->model->vboindexofs);
+	glDrawElements (GL_TRIANGLES, paliashdr->numindexes, GL_UNSIGNED_SHORT, (void *)(intptr_t)r_alias_drawmodel->vboindexofs);
 
 // clean up
 	GL_DisableVertexAttribArrayFunc (texCoordsAttrIndex);
@@ -657,6 +736,9 @@ void R_DrawAliasModel (entity_t *e)
 	lerpdata_t	lerpdata;
 	qboolean	alphatest = !!(e->model->flags & MF_HOLEY);
 	float		fovscale = 1.0f;
+	float px;
+	int lodlevel;
+	qboolean cheap;
 
 	//
 	// setup pose/lerp data -- do it first so we don't miss updates due to culling
@@ -670,6 +752,24 @@ void R_DrawAliasModel (entity_t *e)
 	//
 	if (R_CullModelForEntity(e))
 		return;
+	px = R_AliasScreenRadius (e);
+	if (z_lod.value && e != &cl.viewent && px < 1.5f)
+	{
+		if (z_lod_debug.value) z_lod_counts[4]++;
+		return;
+	}
+	cheap = z_lod.value && e != &cl.viewent && px < z_lod_cheap_px.value * Zero_LODThresholdScale ();
+	paliashdr = R_AliasSelectLOD (e, px, paliashdr, &lodlevel);
+	if (cheap)
+	{
+		lerpdata.pose1 = lerpdata.pose2;
+		lerpdata.blend = 1;
+	}
+	if (z_lod_debug.value)
+	{
+		z_lod_counts[lodlevel]++;
+		if (cheap) z_lod_counts[3]++;
+	}
 
 	//
 	// transform it
@@ -735,7 +835,7 @@ void R_DrawAliasModel (entity_t *e)
 		if ((uintptr_t)e >= (uintptr_t)&cl_entities[1] && (uintptr_t)e <= (uintptr_t)&cl_entities[cl.maxclients]) /* && !strcmp (currententity->model->name, "progs/player.mdl") */
 			tx = playertextures[e - cl_entities - 1];
 	}
-	if (!gl_fullbrights.value)
+	if (!gl_fullbrights.value || cheap)
 		fb = NULL;
 
 	//
@@ -947,11 +1047,16 @@ void GL_DrawAliasShadow (entity_t *e)
 	float		lheight;
 	aliashdr_t	*paliashdr;
 	lerpdata_t	lerpdata;
+	float px;
+	int lodlevel;
 
 	if (R_CullModelForEntity(e))
 		return;
 
 	if (e == &cl.viewent || e->model->flags & MOD_NOSHADOW)
+		return;
+	px = R_AliasScreenRadius (e);
+	if (z_lod.value && (px < 1.5f || px < z_lod_cheap_px.value * Zero_LODThresholdScale ()))
 		return;
 
 	entalpha = ENTALPHA_DECODE(e->alpha);
@@ -961,6 +1066,7 @@ void GL_DrawAliasShadow (entity_t *e)
 	R_SetupAliasFrame (paliashdr, e->frame, &lerpdata);
 	R_SetupEntityTransform (e, &lerpdata);
 	R_LightPoint (e->origin);
+	paliashdr = R_AliasSelectLOD (e, px, paliashdr, &lodlevel);
 	lheight = currententity->origin[2] - lightspot[2];
 
 // set up matrix
@@ -1001,6 +1107,8 @@ void R_DrawAliasModel_ShowTris (entity_t *e)
 	aliashdr_t	*paliashdr;
 	lerpdata_t	lerpdata;
 	float	fovscale = 1.0f;
+	float px;
+	int lodlevel;
 
 	if (R_CullModelForEntity(e))
 		return;
@@ -1008,6 +1116,16 @@ void R_DrawAliasModel_ShowTris (entity_t *e)
 	paliashdr = (aliashdr_t *)Mod_Extradata (e->model);
 	R_SetupAliasFrame (paliashdr, e->frame, &lerpdata);
 	R_SetupEntityTransform (e, &lerpdata);
+
+	px = R_AliasScreenRadius (e);
+	if (z_lod.value && e != &cl.viewent && px < 1.5f)
+		return;
+	paliashdr = R_AliasSelectLOD (e, px, paliashdr, &lodlevel);
+	if (z_lod.value && e != &cl.viewent && px < z_lod_cheap_px.value * Zero_LODThresholdScale ())
+	{
+		lerpdata.pose1 = lerpdata.pose2;
+		lerpdata.blend = 1;
+	}
 
 	if (e == &cl.viewent && scr_fov.value > 90.f && cl_gun_fovscale.value)
 		fovscale = tan(scr_fov.value * (0.5f * M_PI / 180.f));

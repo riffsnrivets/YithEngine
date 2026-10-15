@@ -50,6 +50,11 @@ static int	mod_decompressed_capacity;
 static qmodel_t	mod_known[MAX_MOD_KNOWN];
 static int		mod_numknown;
 
+qmodel_t *Mod_KnownModel (int index)
+{
+	return index >= 0 && index < mod_numknown ? &mod_known[index] : NULL;
+}
+
 texture_t	*r_notexture_mip; //johnfitz -- moved here from r_main.c
 texture_t	*r_notexture_mip2; //johnfitz -- used for non-lightmapped surfs with a missing texture
 
@@ -314,6 +319,75 @@ Mod_LoadModel
 Loads a model into the cache
 ==================
 */
+/* Run only after the parent loader has finished using its temporary globals.
+ * Copy frame descriptors: loading a child can move/evict the parent's cache.
+ * Missing names never consume entries in the finite mod_known table. */
+static void Mod_LoadAliasLODs (qmodel_t *mod)
+{
+	char name[MAX_QPATH];
+	size_t len;
+	int i, j, numskins;
+	unsigned int path_id;
+	qmodel_t *child;
+	aliashdr_t *hdr;
+	maliasframedesc_t *frames;
+	qboolean compatible;
+
+	if (mod->lod_checked || isDedicated)
+		return;
+	mod->lod_checked = true;
+	len = strlen (mod->name);
+	if (len < 4 || q_strcasecmp (mod->name + len - 4, ".mdl") || len + 5 >= sizeof(name))
+		return;
+	if (len >= 9 && (!q_strncasecmp (mod->name + len - 9, "_lod1", 5) ||
+	                !q_strncasecmp (mod->name + len - 9, "_lod2", 5)))
+		return; /* never look for nested _lod1_lod1 files */
+	hdr = (aliashdr_t *)Cache_Check (&mod->cache);
+	if (!hdr)
+		return;
+	numskins = hdr->numskins;
+	frames = (maliasframedesc_t *)malloc (mod->numframes * sizeof(*frames));
+	if (!frames)
+		return; /* optional optimization; keep the original on allocation failure */
+	memcpy (frames, hdr->frames, mod->numframes * sizeof(*frames));
+	for (i = 0; i < 2; i++)
+	{
+		q_snprintf (name, sizeof(name), "%.*s_lod%d.mdl", (int)len - 4, mod->name, i + 1);
+		if (!COM_FileExists (name, &path_id) || path_id < mod->path_id)
+			continue;
+		child = Mod_ForName (name, false);
+		hdr = child && child->type == mod_alias ? (aliashdr_t *)Cache_Check (&child->cache) : NULL;
+		compatible = hdr && child->numframes == mod->numframes && hdr->numskins == numskins &&
+		             (child->flags & MF_HOLEY) == (mod->flags & MF_HOLEY);
+		if (compatible)
+		{
+			for (j = 0; j < mod->numframes; j++)
+			{
+				if (frames[j].firstpose != hdr->frames[j].firstpose ||
+				    frames[j].numposes != hdr->frames[j].numposes ||
+				    frames[j].interval != hdr->frames[j].interval)
+				{
+					compatible = false;
+					break;
+				}
+			}
+		}
+		if (!compatible)
+		{
+			Con_Printf ("Zero: LOD disabled for %s: incompatible frames/skins in %s\n", mod->name, name);
+			mod->lod[0] = mod->lod[1] = NULL;
+			break; /* one warning per parent, including subsequent cache reloads */
+		}
+		mod->lod[i] = child;
+	}
+	free (frames);
+	/* Mod_Extradata expects the parent to remain resident on return. */
+	if (!Cache_Check (&mod->cache))
+		Mod_LoadModel (mod, true);
+	loadmodel = mod;
+	COM_FileBase (mod->name, loadname, sizeof(loadname));
+}
+
 static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 {
 	byte	*buf;
@@ -369,6 +443,7 @@ static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 	{
 	case IDPOLYHEADER:
 		Mod_LoadAliasModel (mod, buf);
+		Mod_LoadAliasLODs (mod);
 		break;
 
 	case IDSPRITEHEADER:
