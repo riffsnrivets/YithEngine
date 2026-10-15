@@ -19,7 +19,7 @@ The difference between a pass and the "world" pass is the true particle cost.
 #include "quakedef.h"
 #include "zero.h"
 
-extern cvar_t z_batchparticles, z_partstress;
+extern cvar_t z_batchparticles, z_partstress, z_boom;
 extern int zpart_drawn, zpart_skipped;
 int Zero_BenchSpreadParticles (float dt);
 int Zero_NumParticles (void);
@@ -114,7 +114,7 @@ void Zero_Bench_f (void)
 	static const char *names[ZB_PASSES] = {"world only", "old immediate (0)", "batched nocull (2)", "batched + cull (1)"};
 	static const int batches[ZB_PASSES] = {-1, 0, 2, 1};
 	int		i, r, k, explosions, frames, chunk;
-	float	old_batch, old_stress;
+	float	old_batch, old_stress, old_boom;
 	vec3_t	old_angles;
 	zbpass_t	*p;
 
@@ -131,8 +131,10 @@ void Zero_Bench_f (void)
 
 	old_batch = z_batchparticles.value;
 	old_stress = z_partstress.value;
+	old_boom = z_boom.value;
 	VectorCopy (r_refdef.viewangles, old_angles);
 	Cvar_SetValueQuick (&z_partstress, 0);
+	Cvar_SetValueQuick (&z_boom, 0);	/* classic 1024-particle explosions: same field as all earlier runs */
 
 	memset (zb_pass, 0, sizeof (zb_pass));
 	for (i = 0; i < ZB_PASSES; i++)
@@ -174,4 +176,5 @@ void Zero_Bench_f (void)
 	VectorCopy (old_angles, r_refdef.viewangles);
 	Cvar_SetValueQuick (&z_batchparticles, old_batch);
 	Cvar_SetValueQuick (&z_partstress, old_stress);
+	Cvar_SetValueQuick (&z_boom, old_boom);
 }

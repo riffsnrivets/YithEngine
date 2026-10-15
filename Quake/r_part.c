@@ -347,6 +347,141 @@ void R_ParseParticleEffect (void)
 
 /*
 ===============
+R_IsParticleAdditive -- Zero: determines whether particle renders with additive blend
+===============
+*/
+static qboolean R_IsParticleAdditive (const particle_t *p)
+{
+	if (p->type == pt_boom_smoke)
+		return false;
+	if (z_addparticles.value)
+		return true;
+	if (p->type == pt_boom_flash || p->type == pt_boom_spark || p->type == pt_boom_trail)
+		return true;
+	return false;
+}
+
+/*
+===============
+R_BoomExplosion -- Zero: Half-Life style explosion (core flash, sparks with trails, smoke)
+===============
+*/
+void R_BoomExplosion (const vec3_t org, qboolean is_tar)
+{
+	int			i, num_flash, num_sparks, num_smoke, tier;
+	particle_t	*p;
+
+	tier = (int)z_boom.value;
+	if (tier <= 0)
+		return;
+
+	num_flash = (tier >= 2) ? 2 : 1;
+	num_sparks = (tier >= 2) ? 28 : 12;
+	num_smoke = (tier >= 2) ? 10 : 5;
+
+	/* 1. Core flash: bright additive quad expanding and fading in ~0.10s */
+	for (i = 0; i < num_flash; i++)
+	{
+		if (!free_particles)
+			break;
+		p = free_particles;
+		free_particles = p->next;
+		p->next = active_particles;
+		active_particles = p;
+
+		p->type = pt_boom_flash;
+		p->die = cl.time + 0.10f + i * 0.02f;
+		p->ramp = 0.0f;
+		VectorCopy (org, p->org);
+		if (i > 0)
+		{
+			p->org[0] += (rand() & 7) - 3.5f;
+			p->org[1] += (rand() & 7) - 3.5f;
+			p->org[2] += (rand() & 7) - 3.5f;
+		}
+		VectorCopy (vec3_origin, p->vel);
+		p->color = is_tar ? 150 : 224;
+	}
+
+	/* 2. Sparks: fast, gravity-affected particles with trails */
+	for (i = 0; i < num_sparks; i++)
+	{
+		float yaw, pitch, speed;
+		vec3_t dir;
+
+		if (!free_particles)
+			break;
+		if (Zero_ParticleSkip ())
+			continue;
+
+		p = free_particles;
+		free_particles = p->next;
+		p->next = active_particles;
+		active_particles = p;
+
+		p->type = pt_boom_spark;
+		p->die = cl.time + 0.45f + (rand() % 30) * 0.01f;
+		p->ramp = 0.0f;
+
+		p->org[0] = org[0] + ((rand() & 7) - 3.5f);
+		p->org[1] = org[1] + ((rand() & 7) - 3.5f);
+		p->org[2] = org[2] + ((rand() & 7) - 3.5f);
+
+		yaw = (rand() & 255) * (2.0f * M_PI / 256.0f);
+		pitch = ((rand() & 255) / 256.0f - 0.5f) * M_PI;
+		dir[0] = cos (pitch) * cos (yaw);
+		dir[1] = cos (pitch) * sin (yaw);
+		dir[2] = sin (pitch);
+		if (dir[2] < -0.2f && (rand() & 1))
+			dir[2] = -dir[2];
+
+		speed = 220.0f + (rand() % 240);
+		VectorScale (dir, speed, p->vel);
+
+		if (is_tar)
+			p->color = 150 + (rand() % 6);
+		else
+			p->color = 224 + (rand() % 6);
+	}
+
+	/* 3. Smoke: slow rising, expanding, alpha-fading dark particles */
+	for (i = 0; i < num_smoke; i++)
+	{
+		float ang, hspeed;
+
+		if (!free_particles)
+			break;
+		if (Zero_ParticleSkip ())
+			continue;
+
+		p = free_particles;
+		free_particles = p->next;
+		p->next = active_particles;
+		active_particles = p;
+
+		p->type = pt_boom_smoke;
+		p->die = cl.time + 0.85f + (rand() % 25) * 0.02f;
+		p->ramp = 0.0f;
+
+		p->org[0] = org[0] + ((rand() % 24) - 12);
+		p->org[1] = org[1] + ((rand() % 24) - 12);
+		p->org[2] = org[2] + ((rand() % 16) - 4);
+
+		ang = (rand() & 255) * (2.0f * M_PI / 256.0f);
+		hspeed = 15.0f + (rand() % 35);
+		p->vel[0] = cos (ang) * hspeed;
+		p->vel[1] = sin (ang) * hspeed;
+		p->vel[2] = 40.0f + (rand() % 45);
+
+		if (is_tar)
+			p->color = 155 + (rand() % 4);
+		else
+			p->color = 9 + (rand() % 5);
+	}
+}
+
+/*
+===============
 R_ParticleExplosion
 ===============
 */
@@ -355,7 +490,16 @@ void R_ParticleExplosion (vec3_t org)
 	int			i, j;
 	particle_t	*p;
 
-	for (i=0 ; i<1024 ; i++)
+	int		classic = 1024;
+	if (z_boom.value >= 1)
+	{
+		/* Zero (Claude review): the new layers are added ON TOP of the classic
+		   Quake burst, which stays (thinner) because it is the signature look */
+		R_BoomExplosion (org, false);
+		classic = (z_boom.value >= 2) ? 512 : 256;
+	}
+
+	for (i=0 ; i<classic ; i++)
 	{
 		if (!free_particles)
 			return;
@@ -435,7 +579,16 @@ void R_BlobExplosion (vec3_t org)
 	int			i, j;
 	particle_t	*p;
 
-	for (i=0 ; i<1024 ; i++)
+	int		classic = 1024;
+	if (z_boom.value >= 1)
+	{
+		/* Zero (Claude review): the new layers are added ON TOP of the classic
+		   Quake burst, which stays (thinner) because it is the signature look */
+		R_BoomExplosion (org, true);
+		classic = (z_boom.value >= 2) ? 512 : 256;
+	}
+
+	for (i=0 ; i<classic ; i++)
 	{
 		if (!free_particles)
 			return;
@@ -837,6 +990,50 @@ void CL_RunParticles (void)
 		case pt_slowgrav:
 			p->vel[2] -= grav;
 			break;
+
+		case pt_boom_flash:
+			p->ramp += frametime;
+			if (p->ramp >= 0.12f)
+				p->die = -1;
+			break;
+
+		case pt_boom_spark:
+			p->ramp += frametime;
+			p->vel[2] -= grav * 1.3f;
+			p->vel[0] -= p->vel[0] * frametime * 0.6f;
+			p->vel[1] -= p->vel[1] * frametime * 0.6f;
+			if (free_particles && (rand() & 3) <= 1)
+			{
+				particle_t *tr = free_particles;
+				free_particles = tr->next;
+				tr->next = active_particles;
+				active_particles = tr;
+
+				tr->type = pt_boom_trail;
+				tr->die = cl.time + 0.12f + (rand() & 7) * 0.01f;
+				tr->ramp = 0.0f;
+				VectorCopy (p->org, tr->org);
+				VectorScale (p->vel, 0.15f, tr->vel);
+				tr->color = (p->color > 224 && p->color < 232) ? (p->color + 2) : p->color;
+			}
+			if (p->color >= 224 && p->color <= 236)
+			{
+				if (p->ramp > 0.25f && p->color < 232)
+					p->color += 1;
+			}
+			break;
+
+		case pt_boom_trail:
+			p->ramp += frametime;
+			p->vel[2] -= grav * 0.3f;
+			break;
+
+		case pt_boom_smoke:
+			p->ramp += frametime;
+			p->vel[2] += frametime * 20.0f;
+			p->vel[0] -= p->vel[0] * frametime * 1.2f;
+			p->vel[1] -= p->vel[1] * frametime * 1.2f;
+			break;
 		}
 	}
 }
@@ -846,135 +1043,189 @@ void CL_RunParticles (void)
 R_DrawParticles -- johnfitz -- moved all non-drawing code to CL_RunParticles
 ===============
 */
+/*
+===============
+R_GetParticleGeometry -- Zero: calculates particle size, centered origin, and RGBA
+===============
+*/
+static void R_GetParticleGeometry (const particle_t *p, float dist, qboolean quads, const vec3_t up, const vec3_t right, float *out_scale, vec3_t out_org, GLubyte out_rgba[4])
+{
+	float base_scale, pscale;
+	GLubyte *c;
+	float alpha = 1.0f;
+
+	base_scale = (dist < 20) ? 1.08f : 1.0f + dist * 0.004f;
+	if (quads)
+		base_scale /= 2.0f;
+	base_scale *= texturescalefactor;
+
+	c = (GLubyte *) &d_8to24table[(int)p->color & 255];
+	out_rgba[0] = c[0];
+	out_rgba[1] = c[1];
+	out_rgba[2] = c[2];
+	out_rgba[3] = 255;
+
+	VectorCopy (p->org, out_org);
+
+	switch (p->type)
+	{
+	case pt_boom_flash:
+	{
+		float f = CLAMP (0.0f, (p->die - cl.time) / 0.10f, 1.0f);
+		pscale = base_scale * (24.0f - f * 12.0f);
+		alpha = f;
+		out_rgba[3] = (GLubyte)(alpha * 255);
+		/* center quad around origin */
+		VectorMA (out_org, -0.5f * pscale, (float *)up, out_org);
+		VectorMA (out_org, -0.5f * pscale, (float *)right, out_org);
+		*out_scale = pscale;
+		return;
+	}
+	case pt_boom_spark:
+	{
+		float f = CLAMP (0.0f, (p->die - cl.time) / 0.35f, 1.0f);
+		pscale = base_scale * 1.5f;
+		alpha = f;
+		out_rgba[3] = (GLubyte)(alpha * 255);
+		*out_scale = pscale;
+		return;
+	}
+	case pt_boom_trail:
+	{
+		float f = CLAMP (0.0f, (p->die - cl.time) / 0.12f, 1.0f);
+		pscale = base_scale * 1.0f;
+		alpha = f * 0.85f;
+		out_rgba[3] = (GLubyte)(alpha * 255);
+		*out_scale = pscale;
+		return;
+	}
+	case pt_boom_smoke:
+	{
+		float grow = 2.8f + p->ramp * 5.0f;
+		float f = CLAMP (0.0f, (p->die - cl.time) / 0.70f, 1.0f);
+		pscale = base_scale * grow;
+		alpha = f * 0.65f;
+		out_rgba[3] = (GLubyte)(alpha * 255);
+		/* center quad around origin */
+		VectorMA (out_org, -0.5f * pscale, (float *)up, out_org);
+		VectorMA (out_org, -0.5f * pscale, (float *)right, out_org);
+		*out_scale = pscale;
+		return;
+	}
+	default:
+		*out_scale = base_scale;
+		return;
+	}
+}
+
 static void R_DrawParticles_Immediate (void)	// Zero: original path, kept for z_batchparticles 0
 {
 	particle_t		*p;
-	float			scale;
-	vec3_t			up, right, p_up, p_right, p_upright; //johnfitz -- p_ vectors
-	GLubyte			color[4], *c; //johnfitz -- particle transparency
-	extern	cvar_t	r_particles; //johnfitz
-	//float			alpha; //johnfitz -- particle transparency
+	float			dist, pscale;
+	vec3_t			up, right, part_org, p_up, p_right, p_upright;
+	GLubyte			rgba[4];
+	int				quads, pass;
+	qboolean		has_additive = false;
+	extern	cvar_t	r_particles;
 
 	if (!r_particles.value)
 		return;
-
-	//ericw -- avoid empty glBegin(),glEnd() pair below; causes issues on AMD
 	if (!active_particles)
 		return;
 
 	VectorScale (vup, 1.5, up);
 	VectorScale (vright, 1.5, right);
+	quads = r_quadparticles.value != 0;
 
-	GL_Bind(particletexture);
+	GL_Bind (particletexture);
 	glEnable (GL_BLEND);
-	glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-	glDepthMask (GL_FALSE); //johnfitz -- fix for particle z-buffer bug
+	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	glDepthMask (GL_FALSE);
 
-	if (z_addparticles.value)
+	for (pass = 0; pass < 2; pass++)
 	{
-		glBlendFunc (GL_SRC_ALPHA, GL_ONE);
-		Fog_StartAdditive ();
-	}
-	else
-	{
-		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	}
-
-	if (r_quadparticles.value) //johnitz -- quads save fillrate
-	{
-		glBegin (GL_QUADS);
-		for (p=active_particles ; p ; p=p->next)
+		if (pass == 1)
 		{
-			// hack a scale up to keep particles from disapearing
-			scale = (p->org[0] - r_origin[0]) * vpn[0]
-				  + (p->org[1] - r_origin[1]) * vpn[1]
-				  + (p->org[2] - r_origin[2]) * vpn[2];
-			if (scale < 20)
-				scale = 1 + 0.08; //johnfitz -- added .08 to be consistent
+			if (!has_additive)
+				break;
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE);
+			Fog_StartAdditive ();
+		}
+		else
+		{
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		}
+
+		if (quads)
+			glBegin (GL_QUADS);
+		else
+			glBegin (GL_TRIANGLES);
+
+		for (p = active_particles; p; p = p->next)
+		{
+			qboolean is_add = R_IsParticleAdditive (p);
+			if (pass == 0)
+			{
+				if (is_add)
+				{
+					has_additive = true;
+					continue;
+				}
+			}
 			else
-				scale = 1 + scale * 0.004;
+			{
+				if (!is_add)
+					continue;
+			}
 
-			scale /= 2.0; //quad is half the size of triangle
+			dist = (p->org[0] - r_origin[0]) * vpn[0]
+			     + (p->org[1] - r_origin[1]) * vpn[1]
+			     + (p->org[2] - r_origin[2]) * vpn[2];
 
-			scale *= texturescalefactor; //johnfitz -- compensate for apparent size of different particle textures
+			R_GetParticleGeometry (p, dist, quads, up, right, &pscale, part_org, rgba);
+			glColor4ubv (rgba);
 
-			//johnfitz -- particle transparency and fade out
-			c = (GLubyte *) &d_8to24table[(int)p->color];
-			color[0] = c[0];
-			color[1] = c[1];
-			color[2] = c[2];
-			//alpha = CLAMP(0, p->die + 0.5 - cl.time, 1);
-			color[3] = 255; //(int)(alpha * 255);
-			glColor4ubv(color);
-			//johnfitz
+			glTexCoord2f (0, 0);
+			glVertex3fv (part_org);
 
-			glTexCoord2f (0,0);
-			glVertex3fv (p->org);
+			if (quads)
+			{
+				glTexCoord2f (0.5f, 0);
+				VectorMA (part_org, pscale, up, p_up);
+				glVertex3fv (p_up);
 
-			glTexCoord2f (0.5,0);
-			VectorMA (p->org, scale, up, p_up);
-			glVertex3fv (p_up);
+				glTexCoord2f (0.5f, 0.5f);
+				VectorMA (p_up, pscale, right, p_upright);
+				glVertex3fv (p_upright);
 
-			glTexCoord2f (0.5,0.5);
-			VectorMA (p_up, scale, right, p_upright);
-			glVertex3fv (p_upright);
+				glTexCoord2f (0, 0.5f);
+				VectorMA (part_org, pscale, right, p_right);
+				glVertex3fv (p_right);
+			}
+			else
+			{
+				glTexCoord2f (1, 0);
+				VectorMA (part_org, pscale, up, p_up);
+				glVertex3fv (p_up);
 
-			glTexCoord2f (0,0.5);
-			VectorMA (p->org, scale, right, p_right);
-			glVertex3fv (p_right);
+				glTexCoord2f (0, 1);
+				VectorMA (part_org, pscale, right, p_right);
+				glVertex3fv (p_right);
+			}
 		}
 		glEnd ();
-	}
-	else //johnitz --  triangles save verts
-	{
-		glBegin (GL_TRIANGLES);
-		for (p=active_particles ; p ; p=p->next)
+
+		if (pass == 1)
 		{
-			// hack a scale up to keep particles from disapearing
-			scale = (p->org[0] - r_origin[0]) * vpn[0]
-				  + (p->org[1] - r_origin[1]) * vpn[1]
-				  + (p->org[2] - r_origin[2]) * vpn[2];
-			if (scale < 20)
-				scale = 1 + 0.08; //johnfitz -- added .08 to be consistent
-			else
-				scale = 1 + scale * 0.004;
-
-			scale *= texturescalefactor; //johnfitz -- compensate for apparent size of different particle textures
-
-			//johnfitz -- particle transparency and fade out
-			c = (GLubyte *) &d_8to24table[(int)p->color];
-			color[0] = c[0];
-			color[1] = c[1];
-			color[2] = c[2];
-			//alpha = CLAMP(0, p->die + 0.5 - cl.time, 1);
-			color[3] = 255; //(int)(alpha * 255);
-			glColor4ubv(color);
-			//johnfitz
-
-			glTexCoord2f (0,0);
-			glVertex3fv (p->org);
-
-			glTexCoord2f (1,0);
-			VectorMA (p->org, scale, up, p_up);
-			glVertex3fv (p_up);
-
-			glTexCoord2f (0,1);
-			VectorMA (p->org, scale, right, p_right);
-			glVertex3fv (p_right);
+			Fog_StopAdditive ();
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		}
-		glEnd ();
 	}
 
-	if (z_addparticles.value)
-	{
-		Fog_StopAdditive ();
-		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	}
-
-	glDepthMask (GL_TRUE); //johnfitz -- fix for particle z-buffer bug
+	glDepthMask (GL_TRUE);
 	glDisable (GL_BLEND);
-	glTexEnvf(GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
-	glColor3f(1,1,1);
+	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+	glColor3f (1, 1, 1);
 }
 
 
@@ -1011,11 +1262,12 @@ static void R_FlushParticleBatch (int numverts, GLenum prim)
 void R_DrawParticles (void)
 {
 	particle_t	*p;
-	float		scale, dist, cull;
-	vec3_t		up, right;
-	GLubyte		*c;
+	float		dist, cull, pscale;
+	vec3_t		up, right, part_org;
+	GLubyte		rgba[4];
 	zpartvert_t	*v;
-	int		n, per, quads, nocull;
+	int		n, per, quads, nocull, pass;
+	qboolean	has_additive = false;
 	GLenum		prim;
 	extern	cvar_t	r_particles;
 
@@ -1035,22 +1287,12 @@ void R_DrawParticles (void)
 	prim = quads ? GL_QUADS : GL_TRIANGLES;
 	per = quads ? 4 : 3;
 	cull = Zero_FogCullActive () ? Zero_FogCullDist () : 1e30f;
-	nocull = (z_batchparticles.value == 2);	// review (ChatGPT): batching alone, no culling, for fair A/B
+	nocull = (z_batchparticles.value == 2);
 
 	GL_Bind (particletexture);
 	glEnable (GL_BLEND);
 	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
 	glDepthMask (GL_FALSE);
-
-	if (z_addparticles.value)
-	{
-		glBlendFunc (GL_SRC_ALPHA, GL_ONE);
-		Fog_StartAdditive ();
-	}
-	else
-	{
-		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-	}
 
 	GL_ClearBufferBindings ();	// client-side arrays must not read from a bound VBO
 	if (GL_ClientActiveTextureFunc)	// review (ChatGPT): texcoord array must target unit 0
@@ -1059,60 +1301,92 @@ void R_DrawParticles (void)
 	glEnableClientState (GL_TEXTURE_COORD_ARRAY);
 	glEnableClientState (GL_COLOR_ARRAY);
 
-	n = 0;
 	zpart_drawn = zpart_skipped = 0;
-	for (p = active_particles; p; p = p->next)
+
+	/* Two-batch rendering:
+	   pass 0 = normal blend (smoke + classic particles)
+	   pass 1 = additive blend (flash + sparks + trails) */
+	for (pass = 0; pass < 2; pass++)
 	{
-		dist = (p->org[0] - r_origin[0]) * vpn[0]
-		     + (p->org[1] - r_origin[1]) * vpn[1]
-		     + (p->org[2] - r_origin[2]) * vpn[2];
-		if (!nocull && (dist < -8 || dist > cull))	// behind the camera, or swallowed by the fog wall
+		if (pass == 1)
 		{
-			zpart_skipped++;
-			continue;
-		}
-		scale = (dist < 20) ? 1 + 0.08 : 1 + dist * 0.004;
-		if (quads)
-			scale /= 2.0;
-		scale *= texturescalefactor;
-
-		c = (GLubyte *) &d_8to24table[(int)p->color];
-		v = &zpart_verts[n];
-
-		VectorCopy (p->org, v[0].xyz);
-		v[0].st[0] = 0; v[0].st[1] = 0;
-		VectorMA (p->org, scale, up, v[1].xyz);
-		v[1].st[0] = quads ? 0.5f : 1; v[1].st[1] = 0;
-		if (quads)
-		{
-			VectorMA (v[1].xyz, scale, right, v[2].xyz);
-			v[2].st[0] = 0.5f; v[2].st[1] = 0.5f;
-			VectorMA (p->org, scale, right, v[3].xyz);
-			v[3].st[0] = 0; v[3].st[1] = 0.5f;
+			if (!has_additive)
+				break;
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE);
+			Fog_StartAdditive ();
 		}
 		else
 		{
-			VectorMA (p->org, scale, right, v[2].xyz);
-			v[2].st[0] = 0; v[2].st[1] = 1;
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
 		}
-		for (; v < &zpart_verts[n + per]; v++)
-		{
-			v->rgba[0] = c[0]; v->rgba[1] = c[1]; v->rgba[2] = c[2]; v->rgba[3] = 255;
-		}
-		n += per;
-		zpart_drawn++;
-		if (n + per > ZPART_BATCH * 4)
-		{
-			R_FlushParticleBatch (n, prim);
-			n = 0;
-		}
-	}
-	R_FlushParticleBatch (n, prim);
 
-	if (z_addparticles.value)
-	{
-		Fog_StopAdditive ();
-		glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		n = 0;
+		for (p = active_particles; p; p = p->next)
+		{
+			qboolean is_add = R_IsParticleAdditive (p);
+			if (pass == 0)
+			{
+				if (is_add)
+				{
+					has_additive = true;
+					continue;
+				}
+			}
+			else /* pass == 1 */
+			{
+				if (!is_add)
+					continue;
+			}
+
+			dist = (p->org[0] - r_origin[0]) * vpn[0]
+			     + (p->org[1] - r_origin[1]) * vpn[1]
+			     + (p->org[2] - r_origin[2]) * vpn[2];
+			if (!nocull && (dist < -8 || dist > cull))
+			{
+				if (pass == 0)
+					zpart_skipped++;
+				continue;
+			}
+
+			R_GetParticleGeometry (p, dist, quads, up, right, &pscale, part_org, rgba);
+
+			v = &zpart_verts[n];
+			VectorCopy (part_org, v[0].xyz);
+			v[0].st[0] = 0; v[0].st[1] = 0;
+			VectorMA (part_org, pscale, up, v[1].xyz);
+			v[1].st[0] = quads ? 0.5f : 1; v[1].st[1] = 0;
+			if (quads)
+			{
+				VectorMA (v[1].xyz, pscale, right, v[2].xyz);
+				v[2].st[0] = 0.5f; v[2].st[1] = 0.5f;
+				VectorMA (part_org, pscale, right, v[3].xyz);
+				v[3].st[0] = 0; v[3].st[1] = 0.5f;
+			}
+			else
+			{
+				VectorMA (part_org, pscale, right, v[2].xyz);
+				v[2].st[0] = 0; v[2].st[1] = 1;
+			}
+			for (; v < &zpart_verts[n + per]; v++)
+			{
+				v->rgba[0] = rgba[0]; v->rgba[1] = rgba[1]; v->rgba[2] = rgba[2]; v->rgba[3] = rgba[3];
+			}
+
+			n += per;
+			zpart_drawn++;
+			if (n + per > ZPART_BATCH * 4)
+			{
+				R_FlushParticleBatch (n, prim);
+				n = 0;
+			}
+		}
+		R_FlushParticleBatch (n, prim);
+
+		if (pass == 1)
+		{
+			Fog_StopAdditive ();
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+		}
 	}
 
 	glDisableClientState (GL_COLOR_ARRAY);

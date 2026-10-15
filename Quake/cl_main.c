@@ -347,6 +347,36 @@ void CL_DecayLights (void)
 		dl->radius -= time*dl->decay;
 		if (dl->radius < 0)
 			dl->radius = 0;
+
+		/* Zero boom: dynamic light color transition (white-yellow -> orange -> red -> fade) */
+		if (dl->is_boom == 1 && dl->duration > 0.0f)
+		{
+			float frac = (dl->die - cl.time) / dl->duration;
+			frac = CLAMP (0.0f, frac, 1.0f);
+			if (frac > 0.5f)
+			{
+				float f = (frac - 0.5f) * 2.0f; /* 1.0 down to 0.0 */
+				dl->color[0] = 1.0f;
+				dl->color[1] = 0.55f + 0.40f * f;
+				dl->color[2] = 0.15f + 0.55f * f;
+			}
+			else
+			{
+				float f = frac * 2.0f; /* 1.0 down to 0.0 */
+				dl->color[0] = 0.75f + 0.25f * f;
+				dl->color[1] = 0.15f + 0.40f * f;
+				dl->color[2] = 0.03f + 0.12f * f;
+			}
+		}
+		else if (dl->is_boom == 2 && dl->duration > 0.0f)
+		{
+			/* tar explosion: purple/violet to deep magenta to fade */
+			float frac = (dl->die - cl.time) / dl->duration;
+			frac = CLAMP (0.0f, frac, 1.0f);
+			dl->color[0] = 0.35f + 0.35f * frac;
+			dl->color[1] = 0.10f + 0.20f * frac;
+			dl->color[2] = 0.50f + 0.50f * frac;
+		}
 	}
 }
 

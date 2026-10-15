@@ -82,7 +82,8 @@ typedef struct
 
 
 typedef enum {
-	pt_static, pt_grav, pt_slowgrav, pt_fire, pt_explode, pt_explode2, pt_blob, pt_blob2
+	pt_static, pt_grav, pt_slowgrav, pt_fire, pt_explode, pt_explode2, pt_blob, pt_blob2,
+	pt_boom_flash, pt_boom_spark, pt_boom_trail, pt_boom_smoke
 } ptype_t;
 
 // !!! if this is changed, it must be changed in d_ifacea.h too !!!

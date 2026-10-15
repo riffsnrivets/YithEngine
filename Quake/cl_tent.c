@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_tent.c -- client side temporary entities
 
 #include "quakedef.h"
+#include "zero.h"
 
 int			num_temp_entities;
 entity_t	cl_temp_entities[MAX_TEMP_ENTITIES];
@@ -110,6 +111,50 @@ void CL_ParseBeam (qmodel_t *m)
 
 /*
 =================
+CL_RocketExplosionFX -- Zero: shared by TE_EXPLOSION and the z_boomtest preview command
+=================
+*/
+static void CL_RocketExplosionFX (vec3_t pos)
+{
+	dlight_t	*dl;
+
+	R_ParticleExplosion (pos);
+	if (r_dynamic.value)
+	{
+		dl = CL_AllocDlight (0);
+		VectorCopy (pos, dl->origin);
+		if (z_boom.value >= 1)
+		{
+			dl->radius = 380;
+			dl->duration = 0.35f;
+			dl->die = cl.time + dl->duration;
+			dl->decay = dl->radius / dl->duration;
+			dl->is_boom = 1;
+			dl->color[0] = 1.0f; dl->color[1] = 0.95f; dl->color[2] = 0.70f;
+		}
+		else
+		{
+			dl->radius = 350;
+			dl->die = cl.time + 0.5;
+			dl->decay = 300;
+		}
+	}
+	V_ExplosionKick (pos);
+	S_StartSound (-1, 0, cl_sfx_r_exp3, pos, 1, 1);
+}
+
+/* z_boomtest: an explosion 160 units in front of the camera, to judge the effect */
+void CL_BoomTest_f (void)
+{
+	vec3_t	pos;
+	if (cls.state != ca_connected)
+		return;
+	VectorMA (r_refdef.vieworg, 160, vpn, pos);
+	CL_RocketExplosionFX (pos);
+}
+
+/*
+=================
 CL_ParseTEnt
 =================
 */
@@ -189,13 +234,7 @@ void CL_ParseTEnt (void)
 		pos[0] = MSG_ReadCoord (cl.protocolflags);
 		pos[1] = MSG_ReadCoord (cl.protocolflags);
 		pos[2] = MSG_ReadCoord (cl.protocolflags);
-		R_ParticleExplosion (pos);
-		dl = CL_AllocDlight (0);
-		VectorCopy (pos, dl->origin);
-		dl->radius = 350;
-		dl->die = cl.time + 0.5;
-		dl->decay = 300;
-		S_StartSound (-1, 0, cl_sfx_r_exp3, pos, 1, 1);
+		CL_RocketExplosionFX (pos);
 		break;
 
 	case TE_TAREXPLOSION:			// tarbaby explosion
@@ -203,7 +242,27 @@ void CL_ParseTEnt (void)
 		pos[1] = MSG_ReadCoord (cl.protocolflags);
 		pos[2] = MSG_ReadCoord (cl.protocolflags);
 		R_BlobExplosion (pos);
-
+		if (r_dynamic.value)
+		{
+			dl = CL_AllocDlight (0);
+			VectorCopy (pos, dl->origin);
+			if (z_boom.value >= 1)
+			{
+				dl->radius = 350;
+				dl->duration = 0.35f;
+				dl->die = cl.time + dl->duration;
+				dl->decay = dl->radius / dl->duration;
+				dl->is_boom = 2;
+				dl->color[0] = 0.70f; dl->color[1] = 0.30f; dl->color[2] = 1.0f;
+			}
+			else
+			{
+				dl->radius = 300;
+				dl->die = cl.time + 0.5;
+				dl->decay = 300;
+			}
+		}
+		V_ExplosionKick (pos);
 		S_StartSound (-1, 0, cl_sfx_r_exp3, pos, 1, 1);
 		break;
 
