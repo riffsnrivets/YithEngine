@@ -1,0 +1,157 @@
+/*
+Zero Engine -- server behaviour trace (GPL v2 or later)
+
+Step 1 of the SDK plan: freeze what the current QuakeC game does, so the
+coming game/engine split can be proven not to change it.
+
+  z_svtrace <name> <frames>   start recording; the server runs with a fixed
+                              frame time and a seeded game RNG, and after every
+                              server frame one line "frame hash entities" goes to
+                              <gamedir>/traces/<name>.txt
+  z_svtrace_compare <a> <b>   first frame where two traces differ (or "identical")
+
+The hash covers every active edict's QuakeC fields (position, velocity, think
+times, health, frame, ...), so any change in game logic shows up at the frame it
+happens. Pair it with a cfg of scripted inputs (+forward, wait, +attack ...).
+*/
+
+#include "quakedef.h"
+#include "zero.h"
+
+extern cvar_t	host_framerate;
+static FILE	*zt_file;
+static int	zt_frames, zt_left;
+static float	zt_old_framerate;
+static char	zt_name[MAX_QPATH];
+
+/* the game RNG used by QuakeC random(): its own sequence, so client effects
+   (which also call rand()) can never change what the game does */
+static unsigned int zt_rng = 1;
+static qboolean	zt_rng_custom;
+
+float Zero_GameRandom (void)
+{
+	if (!zt_rng_custom)
+		return (rand () & 0x7fff) / ((float) 0x7fff);
+	zt_rng = zt_rng * 1103515245u + 12345u;
+	return ((zt_rng >> 16) & 0x7fff) / ((float) 0x7fff);
+}
+
+static unsigned int ZT_Hash (const byte *p, int len, unsigned int h)
+{
+	int i;
+	for (i = 0; i < len; i++)
+		h = (h ^ p[i]) * 16777619u;	/* FNV-1a */
+	return h;
+}
+
+void Zero_SvTraceFrame (void)
+{
+	int		i, active = 0;
+	unsigned int	h = 2166136261u;
+	edict_t		*ent;
+
+	if (!zt_file || !sv.active)
+		return;
+	for (i = 0; i < sv.num_edicts; i++)
+	{
+		ent = EDICT_NUM (i);
+		if (ent->free)
+			continue;
+		active++;
+		h = ZT_Hash ((const byte *) &i, sizeof (i), h);
+		h = ZT_Hash ((const byte *) &ent->v, progs->entityfields * 4, h);
+	}
+	fprintf (zt_file, "%d %08x %d\n", zt_frames - zt_left, h, active);
+	if (--zt_left <= 0)
+	{
+		fclose (zt_file);
+		zt_file = NULL;
+		zt_rng_custom = false;
+		Cvar_SetValueQuick (&host_framerate, zt_old_framerate);
+		Con_Printf ("z_svtrace: %d frames written to traces/%s.txt\n", zt_frames, zt_name);
+	}
+}
+
+static void ZT_Start_f (void)
+{
+	char path[MAX_OSPATH];
+
+	if (Cmd_Argc () < 3)
+	{
+		Con_Printf ("z_svtrace <name> <frames>\n");
+		return;
+	}
+	if (!sv.active || !sv.name[0])
+	{
+		Con_Printf ("z_svtrace: start a map first\n");
+		return;
+	}
+	if (zt_file)
+		fclose (zt_file);
+	q_strlcpy (zt_name, Cmd_Argv (1), sizeof (zt_name));
+	q_snprintf (path, sizeof (path), "%s/traces", com_gamedir);
+	Sys_mkdir (path);
+	q_snprintf (path, sizeof (path), "%s/traces/%s.txt", com_gamedir, zt_name);
+	zt_file = fopen (path, "w");
+	if (!zt_file)
+	{
+		Con_Printf ("z_svtrace: can't write %s\n", path);
+		return;
+	}
+	zt_frames = zt_left = CLAMP (1, atoi (Cmd_Argv (2)), 1000000);
+	zt_old_framerate = host_framerate.value;
+	Cvar_SetValueQuick (&host_framerate, 0.02f);	/* fixed 50 Hz simulation */
+	zt_rng = 1;
+	zt_rng_custom = true;
+	/* restart the current map so every run starts from the same state */
+	Cbuf_InsertText (va ("map %s\n", sv.name));
+	Con_Printf ("z_svtrace: recording %d server frames of %s\n", zt_frames, sv.name);
+}
+
+static void ZT_Compare_f (void)
+{
+	char	pa[MAX_OSPATH], pb[MAX_OSPATH], la[128], lb[128];
+	FILE	*a, *b;
+	int	line = 0;
+
+	if (Cmd_Argc () < 3)
+	{
+		Con_Printf ("z_svtrace_compare <a> <b>\n");
+		return;
+	}
+	q_snprintf (pa, sizeof (pa), "%s/traces/%s.txt", com_gamedir, Cmd_Argv (1));
+	q_snprintf (pb, sizeof (pb), "%s/traces/%s.txt", com_gamedir, Cmd_Argv (2));
+	a = fopen (pa, "r");
+	b = fopen (pb, "r");
+	if (!a || !b)
+	{
+		Con_Printf ("z_svtrace_compare: missing trace\n");
+		if (a) fclose (a);
+		if (b) fclose (b);
+		return;
+	}
+	for (;;)
+	{
+		char *ra = fgets (la, sizeof (la), a), *rb = fgets (lb, sizeof (lb), b);
+		if (!ra && !rb)
+		{
+			Con_Printf ("z_svtrace_compare: identical (%d frames)\n", line);
+			break;
+		}
+		if (!ra || !rb || strcmp (la, lb))
+		{
+			Con_Printf ("z_svtrace_compare: first difference at frame %d\n  %s  %s", line, ra ? la : "(end)\n", rb ? lb : "(end)\n");
+			break;
+		}
+		line++;
+	}
+	fclose (a);
+	fclose (b);
+}
+
+void Zero_SvTraceInit (void)
+{
+	Cmd_AddCommand ("z_svtrace", ZT_Start_f);
+	Cmd_AddCommand ("z_svtrace_compare", ZT_Compare_f);
+}

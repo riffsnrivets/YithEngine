@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.4.3-dev"
+#define ZERO_ENGINE_VERSION	"0.4.4-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -41,6 +41,11 @@ void		R_Decals_Clear (void);
 void		R_Decals_Draw (void);
 qboolean	R_DecalProject (const vec3_t pos, const vec3_t normal, int kind, float size);
 void		R_DecalImpact (const vec3_t pos, int kind);
+
+/* server behaviour trace (zero_svtrace.c) */
+float		Zero_GameRandom (void);
+void		Zero_SvTraceFrame (void);
+void		Zero_SvTraceInit (void);
 int		Zero_SkelNumAttachments (const entity_t *e);
 int		Zero_SkelNumHitboxes (const entity_t *e);
 qboolean	Zero_SkelAttachmentWorld (entity_t *e, const char *name, vec3_t out_origin, vec3_t out_forward, vec3_t out_right, vec3_t out_up);
