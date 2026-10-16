@@ -539,3 +539,4 @@ void Mod_SetExtraFlags (qmodel_t *mod);
 
 void	Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len);
 void	Mod_SkelFreeGL (qmodel_t *mod);
+void	Mod_SkelFree (qmodel_t *mod);

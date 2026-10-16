@@ -235,8 +235,12 @@ void Mod_ClearAll (void)
 	{
 		if (mod->type != mod_alias)
 		{
-			if (mod->type == mod_skel && !isDedicated)
-				Mod_SkelFreeGL (mod);	// Zero: its hunk data goes away with the map
+			if (mod->type == mod_skel)
+			{
+				if (!isDedicated)
+					Mod_SkelFreeGL (mod);	// Zero: its hunk data goes away with the map
+				Mod_SkelFree (mod);
+			}
 			mod->skel = NULL;
 			mod->needload = true;
 			TexMgr_FreeTexturesForOwner (mod); //johnfitz
@@ -256,8 +260,12 @@ void Mod_ResetAll (void)
 	{
 		if (!mod->needload) //otherwise Mod_ClearAll() did it already
 			TexMgr_FreeTexturesForOwner (mod);
-		if (mod->type == mod_skel && !mod->needload && !isDedicated)
-			Mod_SkelFreeGL (mod);	// Zero
+		if (mod->type == mod_skel && !mod->needload)
+		{
+			if (!isDedicated)
+				Mod_SkelFreeGL (mod);	// Zero
+			Mod_SkelFree (mod);
+		}
 		memset(mod, 0, sizeof(qmodel_t));
 	}
 	mod_numknown = 0;

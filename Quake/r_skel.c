@@ -19,6 +19,7 @@ cross-checked against it.
 
 #include "quakedef.h"
 #include "zero.h"
+#include "zero_skel.h"	/* animation core by ChatGPT/Codex (task H), engine independent */
 #include <ctype.h>
 
 #define ZSKEL_MAXBONES		256
@@ -113,6 +114,8 @@ typedef struct zskel_s
 	zskelhitbox_t	*hitboxes;
 	zskelctrl_t	controllers[ZSKEL_MAXCONTROLLERS];
 	GLuint		vbo, ibo;
+	zskel_model_t	*zm;	/* Zero: zero_skel library model (NULL = engine evaluator only) */
+	qboolean	textures_loaded;
 } zskel_t;
 
 extern vec3_t	lightcolor;
@@ -496,6 +499,45 @@ void Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len)
 	mod->skel = sk;
 
 	ZS_LoadZSK (mod, sk, loadname);
+
+	/* the same file through the tested zero_skel library: it becomes the pose source */
+	sk->zm = (zskel_model_t *) calloc (1, sizeof (zskel_model_t));
+	if (sk->zm && zskel_load_iqm (buf, len, sk->zm, NULL) == ZSKEL_OK && sk->zm->num_bones == sk->numjoints
+	    && sk->zm->num_sequences == sk->numanims)
+	{
+		char	zskpath[MAX_QPATH], *text;
+		int	r;
+		COM_StripExtension (mod->name, zskpath, sizeof (zskpath));
+		q_strlcat (zskpath, ".zsk", sizeof (zskpath));
+		text = (char *) COM_LoadMallocFile (zskpath, NULL);
+		if (text)
+		{
+			if ((r = zskel_parse_zsk (text, sk->zm)) != ZSKEL_OK)
+				Con_Printf ("%s: zero_skel could not parse the .zsk (%d), using defaults\n", mod->name, r);
+			free (text);
+		}
+	}
+	else
+	{
+		Con_Printf ("%s: zero_skel library rejected the model, engine evaluator used\n", mod->name);
+		if (sk->zm)
+		{
+			if (sk->zm->storage)
+				zskel_release (sk->zm, NULL);
+			free (sk->zm);
+		}
+		sk->zm = NULL;
+	}
+}
+
+void Mod_SkelFree (qmodel_t *mod)
+{
+	zskel_t *sk = (zskel_t *) mod->skel;
+	if (!sk || !sk->zm)
+		return;
+	zskel_release (sk->zm, NULL);
+	free (sk->zm);
+	sk->zm = NULL;
 }
 
 /* ---------------------------------------------------------------- .zsk sidecar */
@@ -981,6 +1023,38 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 
 /* skinning matrices for the entity's current animation state, with a cross-fade
    from the previous sequence (state kept in the entity, render side only) */
+cvar_t	z_skel_lib = {"z_skel_lib", "1", CVAR_NONE};	/* 1 = poses from zero_skel, 0 = engine evaluator (for A/B checks) */
+
+/* pose through zero_skel: eval, cross-fade, controllers, matrices. Returns false on any library error */
+static qboolean ZS_LibPose (entity_t *e, zskel_t *sk, double t, float fade, float (*model)[12], float (*skin)[12])
+{
+	static zskel_pose_t	cur[ZSKEL_MAX_BONES], prev[ZSKEL_MAX_BONES];
+	static zskel_mat34_t	mm[ZSKEL_MAX_BONES], sm[ZSKEL_MAX_BONES];
+	zskel_model_t		*zm = sk->zm;
+	int			c, j;
+
+	if (zskel_eval_pose (zm, e->z_skel_seq, t, cur) != ZSKEL_OK)
+		return false;
+	if (e->z_skel_prevseq >= 0 && fade < 1)
+	{
+		if (zskel_eval_pose (zm, e->z_skel_prevseq, e->z_skel_prevtime, prev) != ZSKEL_OK
+		 || zskel_blend (zm, prev, cur, fade, cur) != ZSKEL_OK)
+			return false;
+	}
+	for (c = 0; c < 4; c++)
+		if (zm->controllers[c].enabled)
+			zskel_apply_controller (zm, c, e->z_skel_ctrl[c], cur);
+	if (zskel_build_matrices (zm, cur, mm, skin ? sm : NULL) != ZSKEL_OK)
+		return false;
+	for (j = 0; j < zm->num_bones; j++)
+	{
+		memcpy (model[j], mm[j].m, sizeof (float[12]));
+		if (skin)
+			memcpy (skin[j], sm[j].m, sizeof (float[12]));
+	}
+	return true;
+}
+
 static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (*skin)[12], qboolean fire_events)
 {
 	static float	cur[ZSKEL_MAXBONES * 10], prev[ZSKEL_MAXBONES * 10];
@@ -1018,8 +1092,10 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (
 		e->z_skel_evtime = t;
 		ZS_FireAnimEvents (sk, e->z_skel_seq, t0, t);
 	}
-	ZS_EvalAnim (sk, e->z_skel_seq, t, cur);
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1;
+	if (sk->zm && z_skel_lib.value && ZS_LibPose (e, sk, t, fade, model, skin))
+		return;
+	ZS_EvalAnim (sk, e->z_skel_seq, t, cur);
 	if (e->z_skel_prevseq >= 0 && fade < 1)
 	{
 		ZS_EvalAnim (sk, e->z_skel_prevseq, e->z_skel_prevtime, prev);
@@ -1311,6 +1387,78 @@ static void ZS_DrawDebug (entity_t *e, const zskel_t *sk, const float model[][12
 	glEnable (GL_TEXTURE_2D);
 }
 
+/* CPU skinning + fixed-function drawing: the path for old or weak GL drivers.
+   Same shading curve as the shader; fog comes from the fixed-function state. */
+static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, qboolean overbright, float alpha)
+{
+	static float	*xyz;
+	static byte	*rgba;
+	static int	cap;
+	int		i, k;
+	float		scale = overbright ? 2.0f : 1.0f;
+
+	if (sk->numverts > cap)
+	{
+		cap = sk->numverts + 256;
+		xyz = (float *) realloc (xyz, cap * 3 * sizeof (float));
+		rgba = (byte *) realloc (rgba, cap * 4);
+		if (!xyz || !rgba)
+			Sys_Error ("ZS_DrawCPU: out of memory");
+	}
+	for (i = 0; i < sk->numverts; i++)
+	{
+		const zskelvert_t	*v = &sk->verts[i];
+		float	m[12] = {0}, n[3], d, w;
+		int	b;
+		for (b = 0; b < 4; b++)
+		{
+			if (!v->weight[b])
+				continue;
+			w = v->weight[b] * (1.0f / 255.0f);
+			for (k = 0; k < 12; k++)
+				m[k] += skin[v->bone[b]][k] * w;
+		}
+		xyz[i*3+0] = m[0]*v->xyz[0] + m[1]*v->xyz[1] + m[2]*v->xyz[2] + m[3];
+		xyz[i*3+1] = m[4]*v->xyz[0] + m[5]*v->xyz[1] + m[6]*v->xyz[2] + m[7];
+		xyz[i*3+2] = m[8]*v->xyz[0] + m[9]*v->xyz[1] + m[10]*v->xyz[2] + m[11];
+		n[0] = m[0]*v->normal[0] + m[1]*v->normal[1] + m[2]*v->normal[2];
+		n[1] = m[4]*v->normal[0] + m[5]*v->normal[1] + m[6]*v->normal[2];
+		n[2] = m[8]*v->normal[0] + m[9]*v->normal[1] + m[10]*v->normal[2];
+		d = sqrt (n[0]*n[0] + n[1]*n[1] + n[2]*n[2]);
+		d = d > 0 ? (n[0]*shadevec[0] + n[1]*shadevec[1] + n[2]*shadevec[2]) / d : 0;
+		d = d < 0 ? 1 + d * (13.0f / 44.0f) : 1 + d;
+		for (k = 0; k < 3; k++)
+			rgba[i*4+k] = (byte) CLAMP (0, (int)(lightcolor[k] * d * scale * 255.0f), 255);
+		rgba[i*4+3] = (byte) CLAMP (0, (int)(alpha * 255.0f), 255);
+	}
+
+	GL_BindBuffer (GL_ARRAY_BUFFER, 0);
+	GL_BindBuffer (GL_ELEMENT_ARRAY_BUFFER, 0);
+	glEnableClientState (GL_VERTEX_ARRAY);
+	glEnableClientState (GL_COLOR_ARRAY);
+	glEnableClientState (GL_TEXTURE_COORD_ARRAY);
+	glVertexPointer (3, GL_FLOAT, 0, xyz);
+	glColorPointer (4, GL_UNSIGNED_BYTE, 0, rgba);
+	glTexCoordPointer (2, GL_FLOAT, sizeof (zskelvert_t), sk->verts[0].st);
+	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	glEnable (GL_ALPHA_TEST);
+	for (i = 0; i < sk->nummeshes; i++)
+	{
+		if (!sk->meshes[i].numtris)
+			continue;
+		GL_Bind (sk->meshes[i].tex ? sk->meshes[i].tex : notexture);
+		glDrawElements (GL_TRIANGLES, sk->meshes[i].numtris * 3, GL_UNSIGNED_INT, sk->indexes + sk->meshes[i].firsttri * 3);
+	}
+	glDisable (GL_ALPHA_TEST);
+	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
+	glDisableClientState (GL_TEXTURE_COORD_ARRAY);
+	glDisableClientState (GL_COLOR_ARRAY);
+	glDisableClientState (GL_VERTEX_ARRAY);
+	glColor4f (1, 1, 1, 1);
+	rs_aliaspolys += sk->numtris;
+}
+
+
 void R_SkelPrepareLighting (entity_t *e, float *shadevec, qboolean *overbright);
 
 void R_DrawSkelModel (entity_t *e)
@@ -1320,21 +1468,20 @@ void R_DrawSkelModel (entity_t *e)
 	qboolean	overbright;
 	float		alpha;
 	int		i, mode, njoints;
+	qboolean	cpu;
 
 	if (!sk || R_CullModelForEntity (e))
 		return;
-	if (!zs_program || !z_skel_gpu.value)
-		return;		/* TODO: CPU skinning path for GL without GLSL */
-	if (sk->numjoints > zs_maxgpubones)
+	/* GPU skinning when possible; CPU skinning on GL without GLSL, for models with
+	   more bones than the driver's uniform budget, or when z_skel_gpu is 0 */
+	cpu = !zs_program || !z_skel_gpu.value || sk->numjoints > zs_maxgpubones;
+	if (!sk->textures_loaded)
 	{
-		Con_DPrintf ("%s: %d bones, GPU limit %d\n", e->model->name, sk->numjoints, zs_maxgpubones);
-		return;
-	}
-	if (!sk->vbo)
-	{
-		ZS_Upload (sk);
 		ZS_LoadTextures (e->model, sk);
+		sk->textures_loaded = true;
 	}
+	if (!cpu && !sk->vbo)
+		ZS_Upload (sk);
 
 	njoints = q_max (1, sk->numjoints);
 	if (sk->numjoints)
@@ -1362,6 +1509,10 @@ void R_DrawSkelModel (entity_t *e)
 		glEnable (GL_BLEND);
 	}
 
+	if (cpu)
+		ZS_DrawCPU (sk, zs_bonebuf, shadevec, overbright, alpha);
+	else
+	{
 	GL_UseProgramFunc (zs_program);
 	qglUniform4fv (zs_bonesLoc, njoints * 3, &zs_bonebuf[0][0]);
 	GL_Uniform3fFunc (zs_shadevecLoc, shadevec[0], shadevec[1], shadevec[2]);
@@ -1396,6 +1547,7 @@ void R_DrawSkelModel (entity_t *e)
 	GL_UseProgramFunc (0);
 	GL_BindBuffer (GL_ARRAY_BUFFER, 0);
 	GL_BindBuffer (GL_ELEMENT_ARRAY_BUFFER, 0);
+	}
 
 	if (mode != kRenderNormal)
 		R_SetRenderMode (kRenderNormal);
@@ -1471,10 +1623,56 @@ void Zero_SkelAddTestEntity (void)
 		cl_visedicts[cl_numvisedicts++] = &zs_test_ent;
 }
 
+
+/* z_skelcheck: poses the preview entity through both evaluators over a few seconds
+   and prints the largest skinning-matrix difference (two independent implementations) */
+static void ZS_Check_f (void)
+{
+	static float	m1[ZSKEL_MAXBONES][12], s1[ZSKEL_MAXBONES][12], m2[ZSKEL_MAXBONES][12], s2[ZSKEL_MAXBONES][12];
+	entity_t	tmp;
+	zskel_t		*sk;
+	float		lib = z_skel_lib.value, worst = 0;
+	int		seq, step, j, k, n = 0;
+
+	if (!zs_test_on || !zs_test_ent.model || zs_test_ent.model->type != mod_skel || !(sk = (zskel_t *) zs_test_ent.model->skel))
+	{
+		Con_Printf ("z_skelcheck: show a model with z_skeltest first\n");
+		return;
+	}
+	if (!sk->zm)
+	{
+		Con_Printf ("z_skelcheck: zero_skel did not load this model\n");
+		return;
+	}
+	for (seq = 0; seq < sk->numanims; seq++)
+		for (step = 0; step < 20; step++)
+		{
+			tmp = zs_test_ent;
+			tmp.frame = seq;
+			tmp.z_skel_model = tmp.model;
+			tmp.z_skel_seq = seq;
+			tmp.z_skel_prevseq = -1;
+			tmp.z_skel_start = cl.time - step * 0.137;
+			tmp.z_skel_evtime = 1e9;	/* no event spam */
+			z_skel_lib.value = 0;
+			ZS_EntityPose (&tmp, sk, m1, s1, false);
+			z_skel_lib.value = 1;
+			ZS_EntityPose (&tmp, sk, m2, s2, false);
+			for (j = 0; j < sk->numjoints; j++)
+				for (k = 0; k < 12; k++)
+					worst = q_max (worst, fabs (s1[j][k] - s2[j][k]));
+			n++;
+		}
+	z_skel_lib.value = lib;
+	Con_Printf ("z_skelcheck: %d poses x %d bones, largest skin matrix difference %g\n", n, sk->numjoints, worst);
+}
+
 void Zero_SkelInit (void)
 {
 	Cvar_RegisterVariable (&z_skel_fade);
 	Cvar_RegisterVariable (&z_skel_gpu);
+	Cvar_RegisterVariable (&z_skel_lib);
+	Cmd_AddCommand ("z_skelcheck", ZS_Check_f);
 	Cvar_RegisterVariable (&z_skel_debug);
 	Cmd_AddCommand ("z_skeltest", ZS_Test_f);
 }
