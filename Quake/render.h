@@ -100,6 +100,8 @@ typedef struct entity_s
 	struct qmodel_s	*z_skel_model;	/* Zero: skeletal animation state (render side) */
 	int	z_skel_seq, z_skel_prevseq;
 	double	z_skel_start, z_skel_prevtime;
+	double	z_skel_evtime;
+	float	z_skel_ctrl[4];
 } entity_t;
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!

@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.4.0-dev"
+#define ZERO_ENGINE_VERSION	"0.4.1-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -27,10 +27,16 @@ void		Zero_SetPS1Uniform (int loc);
 void		Zero_Bench_f (void);
 void		CL_BoomTest_f (void);
 void		Zero_MergeStaticBrushModels (void);
+extern cvar_t	z_skel_debug;
 void		R_DrawSkelModel (entity_t *e);
 void		GLSkel_CreateShaders (void);
 void		Zero_SkelAddTestEntity (void);
 void		Zero_SkelInit (void);
+int		Zero_SkelNumAttachments (const entity_t *e);
+int		Zero_SkelNumHitboxes (const entity_t *e);
+qboolean	Zero_SkelAttachmentWorld (entity_t *e, const char *name, vec3_t out_origin, vec3_t out_forward, vec3_t out_right, vec3_t out_up);
+qboolean	Zero_SkelAttachmentIndexWorld (entity_t *e, int idx, vec3_t out_origin, vec3_t out_axes[3]);
+qboolean	Zero_SkelHitboxWorld (entity_t *e, int idx, int *out_group, vec3_t out_center, vec3_t out_half_axis[3], vec3_t out_corners[8], vec3_t out_aabb_mins, vec3_t out_aabb_maxs);
 void		V_ExplosionKick (const vec3_t org);
 void		R_BoomExplosion (const vec3_t org, qboolean is_tar);
 

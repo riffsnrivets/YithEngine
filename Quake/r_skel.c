@@ -8,19 +8,32 @@ team/ZSKEL_SPEC.md); the stand-alone animation library (zero_skel.c) written by
 the team is meant to replace the small pose evaluator below once it has been
 cross-checked against it.
 
-  - model type mod_skel, file "*.iqm", optional "*.zsk" side file (later)
+  - model type mod_skel, file "*.iqm", optional "*.zsk" side file
   - entity .frame selects the sequence (QuakeC compatible); a sequence change
     cross-fades from the old pose over z_skel_fade seconds, GoldSrc style
   - GLSL 1.10 vertex skinning, up to ZSKEL_MAXGPUBONES bones, 4 weights/vertex
   - Turok fog, PS1 mode, render modes and Zero lighting behave as on .mdl
+  - z_skel_debug 1 draws bones as lines, attachments as points, hitboxes as wireframes
   - z_skeltest <model> [sequence]: shows a model 96 units in front of you
 */
 
 #include "quakedef.h"
 #include "zero.h"
+#include <ctype.h>
 
 #define ZSKEL_MAXBONES		256
 #define ZSKEL_MAXGPUBONES	64
+#define ZSKEL_MAXEVENTS		256
+#define ZSKEL_MAXATTACHMENTS	64
+#define ZSKEL_MAXHITBOXES	64
+#define ZSKEL_MAXCONTROLLERS	4
+
+enum
+{
+	ZSKEL_AXIS_ROLL  = 0,	/* local +X */
+	ZSKEL_AXIS_PITCH = 1,	/* local +Y */
+	ZSKEL_AXIS_YAW   = 2	/* local +Z */
+};
 
 typedef struct
 {
@@ -41,10 +54,41 @@ typedef struct
 typedef struct
 {
 	char	name[32];
+	char	activity[32];
 	int	first, num;
 	float	fps;
 	qboolean loop;
 } zskelanim_t;
+
+typedef struct
+{
+	int	seq;
+	int	frame;
+	char	name[32];
+	char	param[64];
+} zskelevent_t;
+
+typedef struct
+{
+	char	name[32];
+	int	bone;
+	vec3_t	offset;			/* bone-local offset */
+} zskelattach_t;
+
+typedef struct
+{
+	int	group;
+	int	bone;
+	vec3_t	mins, maxs;		/* bone-local box */
+} zskelhitbox_t;
+
+typedef struct
+{
+	qboolean active;
+	int	bone;
+	int	axis;			/* ZSKEL_AXIS_ROLL/PITCH/YAW */
+	float	min_deg, max_deg;
+} zskelctrl_t;
 
 typedef struct
 {
@@ -63,6 +107,11 @@ typedef struct zskel_s
 	float		*frames;	/* numframes * numjoints * 10 : t xyz, q xyzw, s xyz */
 	zskelanim_t	*anims;
 	zskelmesh_t	*meshes;
+	int		numevents, numattachments, numhitboxes;
+	zskelevent_t	*events;
+	zskelattach_t	*attachments;
+	zskelhitbox_t	*hitboxes;
+	zskelctrl_t	controllers[ZSKEL_MAXCONTROLLERS];
 	GLuint		vbo, ibo;
 } zskel_t;
 
@@ -70,8 +119,27 @@ extern vec3_t	lightcolor;
 
 cvar_t	z_skel_fade = {"z_skel_fade", "0.1", CVAR_ARCHIVE};
 cvar_t	z_skel_gpu = {"z_skel_gpu", "1", CVAR_ARCHIVE};
+cvar_t	z_skel_debug = {"z_skel_debug", "0", CVAR_NONE};
 
 /* ---------------------------------------------------------------- math */
+
+static void ZS_TransformPoint (const float m[12], const vec3_t in, vec3_t out)
+{
+	float x = in[0], y = in[1], z = in[2];
+	out[0] = m[0]*x + m[1]*y + m[2]*z  + m[3];
+	out[1] = m[4]*x + m[5]*y + m[6]*z  + m[7];
+	out[2] = m[8]*x + m[9]*y + m[10]*z + m[11];
+}
+
+static void ZS_QuatMul (const float a[4], const float b[4], float out[4])
+{
+	float q[4];
+	q[0] = a[3]*b[0] + a[0]*b[3] + a[1]*b[2] - a[2]*b[1];
+	q[1] = a[3]*b[1] - a[0]*b[2] + a[1]*b[3] + a[2]*b[0];
+	q[2] = a[3]*b[2] + a[0]*b[1] - a[1]*b[0] + a[2]*b[3];
+	q[3] = a[3]*b[3] - a[0]*b[0] - a[1]*b[1] - a[2]*b[2];
+	memcpy (out, q, sizeof (q));
+}
 
 static void ZS_Matrix (const float t[3], const float q[4], const float s[3], float m[12])
 {
@@ -193,6 +261,8 @@ static const char *ZS_Text (const byte *buf, unsigned len, unsigned ofs_text, un
 }
 
 #define ZS_IN(ofs, size)	((unsigned long long)(ofs) + (unsigned long long)(size) <= len)
+
+static void ZS_LoadZSK (qmodel_t *mod, zskel_t *sk, const char *loadname);
 
 void Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len)
 {
@@ -424,6 +494,245 @@ void Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len)
 	mod->synctype = ST_SYNC;
 	mod->flags = 0;
 	mod->skel = sk;
+
+	ZS_LoadZSK (mod, sk, loadname);
+}
+
+/* ---------------------------------------------------------------- .zsk sidecar */
+
+static int ZS_FindBone (const zskel_t *sk, const char *name)
+{
+	int i;
+	for (i = 0; i < sk->numjoints; i++)
+		if (!strcmp (sk->joints[i].name, name))
+			return i;
+	return -1;
+}
+
+static int ZS_FindAnim (const zskel_t *sk, const char *name)
+{
+	int i;
+	for (i = 0; i < sk->numanims; i++)
+		if (!strcmp (sk->anims[i].name, name))
+			return i;
+	return -1;
+}
+
+/* Tokenizes a single .zsk line in-place; supports // comments and quoted tokens. */
+static int ZS_TokenizeLine (char *line, char *tok[32])
+{
+	char	*r = line, *w = line;
+	int	n = 0;
+
+	while (*r)
+	{
+		qboolean quoted = false;
+		while (*r && isspace ((unsigned char)*r))
+			r++;
+		if (!*r || (r[0] == '/' && r[1] == '/'))
+			break;
+		if (n >= 32)
+			return -1;
+		tok[n++] = w;
+		if (*r == '"')
+		{
+			quoted = true;
+			r++;
+		}
+		while (*r)
+		{
+			if (quoted)
+			{
+				if (*r == '"')
+					break;
+				if (*r == '\\' && (r[1] == '"' || r[1] == '\\'))
+					r++;
+			}
+			else if (isspace ((unsigned char)*r) || (r[0] == '/' && r[1] == '/'))
+				break;
+			*w++ = *r++;
+		}
+		if (quoted)
+		{
+			if (*r != '"')
+				return -1;
+			r++;
+		}
+		if (r[0] == '/' && r[1] == '/')
+		{
+			*w = 0;
+			break;
+		}
+		if (*r)
+			r++;
+		*w++ = 0;
+	}
+	return n;
+}
+
+static void ZS_LoadZSK (qmodel_t *mod, zskel_t *sk, const char *loadname)
+{
+	char		zskpath[MAX_QPATH];
+	char		*text, *cur, *nl;
+	zskelevent_t	ev_tmp[ZSKEL_MAXEVENTS];
+	zskelattach_t	att_tmp[ZSKEL_MAXATTACHMENTS];
+	zskelhitbox_t	hb_tmp[ZSKEL_MAXHITBOXES];
+	int		num_ev = 0, num_att = 0, num_hb = 0;
+	int		lineno = 0;
+
+	COM_StripExtension (mod->name, zskpath, sizeof (zskpath));
+	q_strlcat (zskpath, ".zsk", sizeof (zskpath));
+
+	text = (char *) COM_LoadMallocFile (zskpath, NULL);
+	if (!text)
+		return;
+
+	cur = text;
+	while (*cur)
+	{
+		char	*tok[32];
+		int	n, i;
+
+		lineno++;
+		nl = strchr (cur, '\n');
+		if (nl)
+		{
+			if (nl > cur && nl[-1] == '\r')
+				nl[-1] = 0;
+			*nl = 0;
+		}
+
+		n = ZS_TokenizeLine (cur, tok);
+		if (n > 0)
+		{
+			if (!strcmp (tok[0], "sequence"))
+			{
+				int seq = (n >= 4 && !strcmp (tok[2], "fps")) ? ZS_FindAnim (sk, tok[1]) : -1;
+				if (seq >= 0)
+				{
+					zskelanim_t *za = &sk->anims[seq];
+					float fps = (float) atof (tok[3]);
+					if (fps > 0.0f)
+						za->fps = fps;
+					za->loop = false;
+					za->activity[0] = 0;
+					for (i = 4; i < n; i++)
+					{
+						if (!strcmp (tok[i], "loop"))
+							za->loop = true;
+						else if (!strcmp (tok[i], "activity") && i + 1 < n)
+							q_strlcpy (za->activity, tok[++i], sizeof (za->activity));
+					}
+				}
+				else
+					Con_DPrintf ("%s:%d: bad sequence '%s'\n", zskpath, lineno, n >= 2 ? tok[1] : "");
+			}
+			else if (!strcmp (tok[0], "event"))
+			{
+				int seq = (n >= 4) ? ZS_FindAnim (sk, tok[1]) : -1;
+				int frame = (n >= 4) ? atoi (tok[2]) : -1;
+				if (seq >= 0 && frame >= 0 && frame < sk->anims[seq].num && num_ev < ZSKEL_MAXEVENTS)
+				{
+					zskelevent_t *ev = &ev_tmp[num_ev++];
+					memset (ev, 0, sizeof (*ev));
+					ev->seq = seq;
+					ev->frame = frame;
+					q_strlcpy (ev->name, tok[3], sizeof (ev->name));
+					for (i = 4; i < n; i++)
+					{
+						if (i > 4)
+							q_strlcat (ev->param, " ", sizeof (ev->param));
+						q_strlcat (ev->param, tok[i], sizeof (ev->param));
+					}
+				}
+				else
+					Con_DPrintf ("%s:%d: ignored event\n", zskpath, lineno);
+			}
+			else if (!strcmp (tok[0], "attachment"))
+			{
+				int bone = (n == 6) ? ZS_FindBone (sk, tok[2]) : -1;
+				if (bone >= 0 && num_att < ZSKEL_MAXATTACHMENTS)
+				{
+					zskelattach_t *a = &att_tmp[num_att++];
+					q_strlcpy (a->name, tok[1], sizeof (a->name));
+					a->bone = bone;
+					a->offset[0] = (float) atof (tok[3]);
+					a->offset[1] = (float) atof (tok[4]);
+					a->offset[2] = (float) atof (tok[5]);
+				}
+				else
+					Con_DPrintf ("%s:%d: ignored attachment\n", zskpath, lineno);
+			}
+			else if (!strcmp (tok[0], "hitbox"))
+			{
+				int bone = (n == 9) ? ZS_FindBone (sk, tok[2]) : -1;
+				if (bone >= 0 && num_hb < ZSKEL_MAXHITBOXES)
+				{
+					zskelhitbox_t *hb = &hb_tmp[num_hb++];
+					int k;
+					hb->group = atoi (tok[1]);
+					hb->bone = bone;
+					for (k = 0; k < 3; k++)
+					{
+						float mn = (float) atof (tok[3 + k]);
+						float mx = (float) atof (tok[6 + k]);
+						hb->mins[k] = q_min (mn, mx);
+						hb->maxs[k] = q_max (mn, mx);
+					}
+				}
+				else
+					Con_DPrintf ("%s:%d: ignored hitbox\n", zskpath, lineno);
+			}
+			else if (!strcmp (tok[0], "controller"))
+			{
+				int idx = (n == 6) ? atoi (tok[1]) : -1;
+				int bone = (n == 6) ? ZS_FindBone (sk, tok[2]) : -1;
+				if (idx >= 0 && idx < ZSKEL_MAXCONTROLLERS && bone >= 0)
+				{
+					zskelctrl_t *c = &sk->controllers[idx];
+					float mn = (float) atof (tok[4]);
+					float mx = (float) atof (tok[5]);
+					c->active = true;
+					c->bone = bone;
+					if (!strcmp (tok[3], "pitch"))
+						c->axis = ZSKEL_AXIS_PITCH;
+					else if (!strcmp (tok[3], "yaw"))
+						c->axis = ZSKEL_AXIS_YAW;
+					else
+						c->axis = ZSKEL_AXIS_ROLL;
+					c->min_deg = q_min (mn, mx);
+					c->max_deg = q_max (mn, mx);
+				}
+				else
+					Con_DPrintf ("%s:%d: ignored controller\n", zskpath, lineno);
+			}
+		}
+
+		if (!nl)
+			break;
+		cur = nl + 1;
+	}
+
+	if (num_ev > 0)
+	{
+		sk->numevents = num_ev;
+		sk->events = (zskelevent_t *) Hunk_AllocName (num_ev * sizeof (zskelevent_t), loadname);
+		memcpy (sk->events, ev_tmp, num_ev * sizeof (zskelevent_t));
+	}
+	if (num_att > 0)
+	{
+		sk->numattachments = num_att;
+		sk->attachments = (zskelattach_t *) Hunk_AllocName (num_att * sizeof (zskelattach_t), loadname);
+		memcpy (sk->attachments, att_tmp, num_att * sizeof (zskelattach_t));
+	}
+	if (num_hb > 0)
+	{
+		sk->numhitboxes = num_hb;
+		sk->hitboxes = (zskelhitbox_t *) Hunk_AllocName (num_hb * sizeof (zskelhitbox_t), loadname);
+		memcpy (sk->hitboxes, hb_tmp, num_hb * sizeof (zskelhitbox_t));
+	}
+
+	free (text);
 }
 
 /* textures are loaded on first draw (a dedicated server never needs them) */
@@ -484,6 +793,7 @@ static int	zs_maxgpubones;
 typedef void (APIENTRY *zUniform4fv_t) (GLint loc, GLsizei count, const GLfloat *v);
 static zUniform4fv_t qglUniform4fv;
 static float	zs_bonebuf[ZSKEL_MAXBONES][12];
+static float	zs_modelbuf[ZSKEL_MAXBONES][12];
 
 void GLSkel_CreateShaders (void)
 {
@@ -588,13 +898,94 @@ static void ZS_Upload (zskel_t *sk)
 	GL_BufferDataFunc (GL_ELEMENT_ARRAY_BUFFER, sk->numtris * 3 * sizeof (unsigned int), sk->indexes, GL_STATIC_DRAW);
 }
 
+static void ZS_ApplyControllers (const zskel_t *sk, const float ctrl_deg[ZSKEL_MAXCONTROLLERS], float *trs)
+{
+	int c;
+	for (c = 0; c < ZSKEL_MAXCONTROLLERS; c++)
+	{
+		const zskelctrl_t *ctl = &sk->controllers[c];
+		float deg, half_rad, q_ctl[4] = {0, 0, 0, 1}, *q_bone, len;
+		if (!ctl->active || ctl->bone < 0 || ctl->bone >= sk->numjoints)
+			continue;
+		deg = CLAMP (ctl->min_deg, ctrl_deg[c], ctl->max_deg);
+		if (fabs (deg) < 1e-4f)
+			continue;
+		half_rad = deg * (float)(M_PI / 360.0);
+		q_ctl[ctl->axis] = sinf (half_rad);
+		q_ctl[3] = cosf (half_rad);
+		q_bone = trs + ctl->bone * 10 + 3;
+		ZS_QuatMul (q_bone, q_ctl, q_bone);
+		len = sqrtf (q_bone[0]*q_bone[0] + q_bone[1]*q_bone[1] + q_bone[2]*q_bone[2] + q_bone[3]*q_bone[3]);
+		if (len > 0.0f)
+		{
+			q_bone[0] /= len;
+			q_bone[1] /= len;
+			q_bone[2] /= len;
+			q_bone[3] /= len;
+		}
+	}
+}
+
+static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
+{
+	const zskelanim_t	*a;
+	double			fps, duration;
+	int			i;
+
+	if (!sk->numevents || seq < 0 || seq >= sk->numanims || t1 <= t0)
+		return;
+	a = &sk->anims[seq];
+	fps = (a->fps > 0.0f) ? (double) a->fps : 10.0;
+	duration = (double) a->num / fps;
+	if (duration <= 0.0)
+		return;
+
+	for (i = 0; i < sk->numevents; i++)
+	{
+		const zskelevent_t *ev = &sk->events[i];
+		double ev_time;
+		if (ev->seq != seq)
+			continue;
+		ev_time = (double) ev->frame / fps;
+		if (!a->loop)
+		{
+			if ((ev_time > t0 && ev_time <= t1) || (t0 == 0.0 && ev->frame == 0 && t1 > 0.0))
+			{
+				if (ev->param[0])
+					Con_Printf ("%s %s\n", ev->name, ev->param);
+				else
+					Con_Printf ("%s\n", ev->name);
+			}
+		}
+		else
+		{
+			double c_start = floor (t0 / duration);
+			double c_end = floor (t1 / duration);
+			int c, max_loops = 8;
+			if (c_end - c_start > max_loops)
+				c_start = c_end - max_loops;
+			for (c = (int) c_start; c <= (int) c_end; c++)
+			{
+				double occ = c * duration + ev_time;
+				if ((occ > t0 && occ <= t1) || (t0 == 0.0 && c == 0 && ev->frame == 0 && t1 > 0.0))
+				{
+					if (ev->param[0])
+						Con_Printf ("%s %s\n", ev->name, ev->param);
+					else
+						Con_Printf ("%s\n", ev->name);
+				}
+			}
+		}
+	}
+}
+
 /* skinning matrices for the entity's current animation state, with a cross-fade
    from the previous sequence (state kept in the entity, render side only) */
-static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*skin)[12])
+static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (*skin)[12], qboolean fire_events)
 {
 	static float	cur[ZSKEL_MAXBONES * 10], prev[ZSKEL_MAXBONES * 10];
-	float		model[ZSKEL_MAXBONES][12], local[12];
-	double		t;
+	float		local[12];
+	double		t, t0;
 	float		fade;
 	int		j;
 
@@ -604,6 +995,7 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*skin)[12])
 		e->z_skel_seq = e->frame;
 		e->z_skel_prevseq = -1;
 		e->z_skel_start = cl.time;
+		e->z_skel_evtime = 0.0;
 	}
 	else if (e->frame != e->z_skel_seq)
 	{
@@ -611,8 +1003,21 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*skin)[12])
 		e->z_skel_prevtime = cl.time - e->z_skel_start;	/* freeze the old sequence where it was */
 		e->z_skel_seq = e->frame;
 		e->z_skel_start = cl.time;
+		e->z_skel_evtime = 0.0;
 	}
 	t = cl.time - e->z_skel_start;
+	if (t < 0.0)
+	{
+		e->z_skel_start = cl.time;
+		e->z_skel_evtime = 0.0;
+		t = 0.0;
+	}
+	if (fire_events && t > e->z_skel_evtime)
+	{
+		t0 = e->z_skel_evtime;
+		e->z_skel_evtime = t;
+		ZS_FireAnimEvents (sk, e->z_skel_seq, t0, t);
+	}
 	ZS_EvalAnim (sk, e->z_skel_seq, t, cur);
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1;
 	if (e->z_skel_prevseq >= 0 && fade < 1)
@@ -621,6 +1026,7 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*skin)[12])
 		for (j = 0; j < sk->numjoints; j++)
 			ZS_LerpTRS (prev + j*10, cur + j*10, fade, cur + j*10);
 	}
+	ZS_ApplyControllers (sk, e->z_skel_ctrl, cur);
 	for (j = 0; j < sk->numjoints; j++)
 	{
 		ZS_Matrix (cur + j*10, cur + j*10 + 3, cur + j*10 + 7, local);
@@ -628,8 +1034,281 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*skin)[12])
 			ZS_Mul (model[sk->joints[j].parent], local, model[j]);
 		else
 			memcpy (model[j], local, sizeof (local));
-		ZS_Mul (model[j], sk->invbind[j], skin[j]);
+		if (skin)
+			ZS_Mul (model[j], sk->invbind[j], skin[j]);
 	}
+}
+
+/* ---------------------------------------------------------------- world-space attachments & hitboxes */
+
+/* Builds the 3x4 Entity-to-World matrix matching R_RotateForEntity (origin, angles, scale). */
+static void ZS_EntityWorldMatrix (const entity_t *e, float out[12])
+{
+	vec3_t	ang, fwd, right, up;
+	float	s = ENTSCALE_DECODE (e->scale);
+
+	ang[0] = -e->angles[0];
+	ang[1] = e->angles[1];
+	ang[2] = e->angles[2];
+	AngleVectors (ang, fwd, right, up);
+	/* In Quake, AngleVectors returns right pointing along -Y; entity local +Y is -right. */
+	out[0] = fwd[0] * s;	out[1] = -right[0] * s;	out[2]  = up[0] * s;	out[3]  = e->origin[0];
+	out[4] = fwd[1] * s;	out[5] = -right[1] * s;	out[6]  = up[1] * s;	out[7]  = e->origin[1];
+	out[8] = fwd[2] * s;	out[9] = -right[2] * s;	out[10] = up[2] * s;	out[11] = e->origin[2];
+}
+
+static qboolean ZS_AttachmentWorldFromModel (const entity_t *e, const zskel_t *sk, const float model[][12],
+					     int idx, vec3_t out_origin, vec3_t out_axes[3])
+{
+	const zskelattach_t	*att;
+	float			ent_world[12], bone_world[12];
+	int			i, j;
+
+	if (!e || !sk || idx < 0 || idx >= sk->numattachments)
+		return false;
+	att = &sk->attachments[idx];
+	if (att->bone < 0 || att->bone >= sk->numjoints)
+		return false;
+
+	ZS_EntityWorldMatrix (e, ent_world);
+	ZS_Mul (ent_world, model[att->bone], bone_world);
+	if (out_origin)
+		ZS_TransformPoint (bone_world, att->offset, out_origin);
+	if (out_axes)
+	{
+		for (i = 0; i < 3; i++)
+			for (j = 0; j < 3; j++)
+				out_axes[i][j] = bone_world[j * 4 + i];
+	}
+	return true;
+}
+
+static qboolean ZS_HitboxWorldFromModel (const entity_t *e, const zskel_t *sk, const float model[][12],
+					 int idx, int *out_group, vec3_t out_center,
+					 vec3_t out_half_axis[3], vec3_t out_corners[8],
+					 vec3_t out_aabb_mins, vec3_t out_aabb_maxs)
+{
+	const zskelhitbox_t	*hb;
+	float			ent_world[12], bone_world[12];
+	vec3_t			local_center, half_ext, world_center, corners[8];
+	int			i, j;
+
+	if (!e || !sk || idx < 0 || idx >= sk->numhitboxes)
+		return false;
+	hb = &sk->hitboxes[idx];
+	if (hb->bone < 0 || hb->bone >= sk->numjoints)
+		return false;
+
+	ZS_EntityWorldMatrix (e, ent_world);
+	ZS_Mul (ent_world, model[hb->bone], bone_world);
+
+	for (i = 0; i < 3; i++)
+	{
+		local_center[i] = 0.5f * (hb->mins[i] + hb->maxs[i]);
+		half_ext[i] = 0.5f * (hb->maxs[i] - hb->mins[i]);
+	}
+	ZS_TransformPoint (bone_world, local_center, world_center);
+
+	if (out_group)
+		*out_group = hb->group;
+	if (out_center)
+		VectorCopy (world_center, out_center);
+	if (out_half_axis)
+	{
+		for (i = 0; i < 3; i++)
+			for (j = 0; j < 3; j++)
+				out_half_axis[i][j] = bone_world[j * 4 + i] * half_ext[i];
+	}
+
+	for (i = 0; i < 8; i++)
+	{
+		vec3_t c_local;
+		for (j = 0; j < 3; j++)
+			c_local[j] = (i & (1 << j)) ? hb->maxs[j] : hb->mins[j];
+		ZS_TransformPoint (bone_world, c_local, corners[i]);
+		if (out_corners)
+			VectorCopy (corners[i], out_corners[i]);
+	}
+
+	if (out_aabb_mins && out_aabb_maxs)
+	{
+		VectorCopy (corners[0], out_aabb_mins);
+		VectorCopy (corners[0], out_aabb_maxs);
+		for (i = 1; i < 8; i++)
+		{
+			for (j = 0; j < 3; j++)
+			{
+				out_aabb_mins[j] = q_min (out_aabb_mins[j], corners[i][j]);
+				out_aabb_maxs[j] = q_max (out_aabb_maxs[j], corners[i][j]);
+			}
+		}
+	}
+	return true;
+}
+
+int Zero_SkelNumAttachments (const entity_t *e)
+{
+	if (!e || !e->model || e->model->type != mod_skel || !e->model->skel)
+		return 0;
+	return ((const zskel_t *) e->model->skel)->numattachments;
+}
+
+int Zero_SkelNumHitboxes (const entity_t *e)
+{
+	if (!e || !e->model || e->model->type != mod_skel || !e->model->skel)
+		return 0;
+	return ((const zskel_t *) e->model->skel)->numhitboxes;
+}
+
+qboolean Zero_SkelAttachmentIndexWorld (entity_t *e, int idx, vec3_t out_origin, vec3_t out_axes[3])
+{
+	zskel_t	*sk;
+	float	model[ZSKEL_MAXBONES][12];
+
+	if (!e || !e->model || e->model->type != mod_skel || !e->model->skel)
+		return false;
+	sk = (zskel_t *) e->model->skel;
+	if (!sk->numjoints)
+		return false;
+	ZS_EntityPose (e, sk, model, NULL, false);
+	return ZS_AttachmentWorldFromModel (e, sk, model, idx, out_origin, out_axes);
+}
+
+qboolean Zero_SkelAttachmentWorld (entity_t *e, const char *name, vec3_t out_origin,
+				   vec3_t out_forward, vec3_t out_right, vec3_t out_up)
+{
+	zskel_t	*sk;
+	vec3_t	axes[3];
+	int	i;
+
+	if (!e || !name || !e->model || e->model->type != mod_skel || !e->model->skel)
+		return false;
+	sk = (zskel_t *) e->model->skel;
+	for (i = 0; i < sk->numattachments; i++)
+	{
+		if (!strcmp (sk->attachments[i].name, name))
+		{
+			if (!Zero_SkelAttachmentIndexWorld (e, i, out_origin, axes))
+				return false;
+			if (out_forward) VectorCopy (axes[0], out_forward);
+			if (out_right)   VectorCopy (axes[1], out_right);
+			if (out_up)      VectorCopy (axes[2], out_up);
+			return true;
+		}
+	}
+	return false;
+}
+
+qboolean Zero_SkelHitboxWorld (entity_t *e, int idx, int *out_group, vec3_t out_center,
+			       vec3_t out_half_axis[3], vec3_t out_corners[8],
+			       vec3_t out_aabb_mins, vec3_t out_aabb_maxs)
+{
+	zskel_t	*sk;
+	float	model[ZSKEL_MAXBONES][12];
+
+	if (!e || !e->model || e->model->type != mod_skel || !e->model->skel)
+		return false;
+	sk = (zskel_t *) e->model->skel;
+	if (!sk->numjoints)
+		return false;
+	ZS_EntityPose (e, sk, model, NULL, false);
+	return ZS_HitboxWorldFromModel (e, sk, model, idx, out_group, out_center,
+					out_half_axis, out_corners, out_aabb_mins, out_aabb_maxs);
+}
+
+/* ---------------------------------------------------------------- debug overlay (z_skel_debug 1) */
+
+static void ZS_DrawDebug (entity_t *e, const zskel_t *sk, const float model[][12])
+{
+	static const int box_edges[12][2] = {
+		{0,1}, {2,3}, {4,5}, {6,7},
+		{0,2}, {1,3}, {4,6}, {5,7},
+		{0,4}, {1,5}, {2,6}, {3,7}
+	};
+	float	ent_world[12];
+	vec3_t	bone_world_pos[ZSKEL_MAXBONES];
+	int	i, k;
+
+	ZS_EntityWorldMatrix (e, ent_world);
+	for (i = 0; i < sk->numjoints; i++)
+	{
+		vec3_t local_pos = { model[i][3], model[i][7], model[i][11] };
+		ZS_TransformPoint (ent_world, local_pos, bone_world_pos[i]);
+	}
+
+	GL_DisableMultitexture ();
+	glDisable (GL_TEXTURE_2D);
+	glDisable (GL_DEPTH_TEST);
+
+	/* 1. Bones as lines (GL_LINES) */
+	glColor3f (0.2f, 0.95f, 1.0f);
+	glBegin (GL_LINES);
+	for (i = 0; i < sk->numjoints; i++)
+	{
+		int p = sk->joints[i].parent;
+		if (p >= 0 && p < sk->numjoints)
+		{
+			glVertex3fv (bone_world_pos[p]);
+			glVertex3fv (bone_world_pos[i]);
+		}
+		else
+		{
+			vec3_t tip_local = { model[i][3] + model[i][0] * 2.0f,
+					     model[i][7] + model[i][4] * 2.0f,
+					     model[i][11] + model[i][8] * 2.0f };
+			vec3_t tip_world;
+			ZS_TransformPoint (ent_world, tip_local, tip_world);
+			glVertex3fv (bone_world_pos[i]);
+			glVertex3fv (tip_world);
+		}
+	}
+	glEnd ();
+
+	/* 2. Attachments as points (GL_POINTS) */
+	if (sk->numattachments > 0)
+	{
+		glPointSize (6.0f);
+		glColor3f (0.15f, 1.0f, 0.25f);
+		glBegin (GL_POINTS);
+		for (i = 0; i < sk->numattachments; i++)
+		{
+			vec3_t att_org;
+			if (ZS_AttachmentWorldFromModel (e, sk, model, i, att_org, NULL))
+				glVertex3fv (att_org);
+		}
+		glEnd ();
+		glPointSize (1.0f);
+	}
+
+	/* 3. Hitboxes as wireframe (GL_LINES) */
+	if (sk->numhitboxes > 0)
+	{
+		glBegin (GL_LINES);
+		for (i = 0; i < sk->numhitboxes; i++)
+		{
+			vec3_t	corners[8];
+			int	group = 0;
+			if (!ZS_HitboxWorldFromModel (e, sk, model, i, &group, NULL, NULL, corners, NULL, NULL))
+				continue;
+			if (group == 1)
+				glColor3f (1.0f, 0.25f, 0.25f);	/* head: red */
+			else if (group == 2)
+				glColor3f (1.0f, 0.85f, 0.15f);	/* torso: yellow */
+			else
+				glColor3f (1.0f, 0.55f, 0.15f);	/* limbs/other: orange */
+
+			for (k = 0; k < 12; k++)
+			{
+				glVertex3fv (corners[box_edges[k][0]]);
+				glVertex3fv (corners[box_edges[k][1]]);
+			}
+		}
+		glEnd ();
+	}
+
+	glColor3f (1.0f, 1.0f, 1.0f);
+	glEnable (GL_DEPTH_TEST);
+	glEnable (GL_TEXTURE_2D);
 }
 
 void R_SkelPrepareLighting (entity_t *e, float *shadevec, qboolean *overbright);
@@ -659,11 +1338,12 @@ void R_DrawSkelModel (entity_t *e)
 
 	njoints = q_max (1, sk->numjoints);
 	if (sk->numjoints)
-		ZS_EntityPose (e, sk, zs_bonebuf);
+		ZS_EntityPose (e, sk, zs_modelbuf, zs_bonebuf, true);
 	else
 	{
 		memset (zs_bonebuf[0], 0, sizeof (zs_bonebuf[0]));
 		zs_bonebuf[0][0] = zs_bonebuf[0][5] = zs_bonebuf[0][10] = 1;
+		memcpy (zs_modelbuf[0], zs_bonebuf[0], sizeof (zs_modelbuf[0]));
 	}
 
 	currententity = e;
@@ -725,6 +1405,9 @@ void R_DrawSkelModel (entity_t *e)
 		glDisable (GL_BLEND);
 	}
 	glPopMatrix ();
+
+	if (z_skel_debug.value && sk->numjoints > 0)
+		ZS_DrawDebug (e, sk, zs_modelbuf);
 }
 
 /* ---------------------------------------------------------------- preview command */
@@ -769,9 +1452,15 @@ static void ZS_Test_f (void)
 	{
 		zskel_t *sk = (zskel_t *) m->skel;
 		int i;
-		Con_Printf ("%s: %d verts, %d tris, %d joints, %d sequences\n", m->name, sk->numverts, sk->numtris, sk->numjoints, sk->numanims);
+		Con_Printf ("%s: %d verts, %d tris, %d joints, %d sequences, %d events, %d attachments, %d hitboxes\n",
+			    m->name, sk->numverts, sk->numtris, sk->numjoints, sk->numanims,
+			    sk->numevents, sk->numattachments, sk->numhitboxes);
 		for (i = 0; i < sk->numanims; i++)
-			Con_Printf ("  %d %s (%d frames, %.0f fps%s)\n", i, sk->anims[i].name, sk->anims[i].num, sk->anims[i].fps, sk->anims[i].loop ? ", loop" : "");
+			Con_Printf ("  %d %s (%d frames, %.0f fps%s%s%s)\n",
+				    i, sk->anims[i].name, sk->anims[i].num, sk->anims[i].fps,
+				    sk->anims[i].loop ? ", loop" : "",
+				    sk->anims[i].activity[0] ? ", " : "",
+				    sk->anims[i].activity);
 	}
 }
 
@@ -786,5 +1475,6 @@ void Zero_SkelInit (void)
 {
 	Cvar_RegisterVariable (&z_skel_fade);
 	Cvar_RegisterVariable (&z_skel_gpu);
+	Cvar_RegisterVariable (&z_skel_debug);
 	Cmd_AddCommand ("z_skeltest", ZS_Test_f);
 }
