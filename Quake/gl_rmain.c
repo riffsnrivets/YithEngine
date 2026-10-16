@@ -1132,6 +1132,8 @@ void R_RenderScene (void)
 	ZPROF (ZP_ENTS);
 	R_DrawEntitiesOnList (false); //johnfitz -- false means this is the pass for nonalpha entities
 
+	R_Decals_Draw ();	// Zero: decals on world and brush entities, one atlas batch
+
 	ZPROF (ZP_WATER);
 	R_DrawWorld_Water (); //johnfitz -- drawn here since they might have transparency
 

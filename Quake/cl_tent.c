@@ -119,6 +119,7 @@ static void CL_RocketExplosionFX (vec3_t pos)
 	dlight_t	*dl;
 
 	R_ParticleExplosion (pos);
+	R_DecalImpact (pos, ZDECAL_SCORCH);	// Zero
 	if (r_dynamic.value)
 	{
 		dl = CL_AllocDlight (0);
@@ -190,6 +191,7 @@ void CL_ParseTEnt (void)
 		pos[1] = MSG_ReadCoord (cl.protocolflags);
 		pos[2] = MSG_ReadCoord (cl.protocolflags);
 		R_RunParticleEffect (pos, vec3_origin, 0, 10);
+		R_DecalImpact (pos, ZDECAL_BULLET);	// Zero
 		if ( rand() % 5 )
 			S_StartSound (-1, 0, cl_sfx_tink1, pos, 1, 1);
 		else
@@ -208,6 +210,7 @@ void CL_ParseTEnt (void)
 		pos[1] = MSG_ReadCoord (cl.protocolflags);
 		pos[2] = MSG_ReadCoord (cl.protocolflags);
 		R_RunParticleEffect (pos, vec3_origin, 0, 20);
+		R_DecalImpact (pos, ZDECAL_BULLET);	// Zero
 
 		if ( rand() % 5 )
 			S_StartSound (-1, 0, cl_sfx_tink1, pos, 1, 1);
@@ -228,6 +231,7 @@ void CL_ParseTEnt (void)
 		pos[1] = MSG_ReadCoord (cl.protocolflags);
 		pos[2] = MSG_ReadCoord (cl.protocolflags);
 		R_RunParticleEffect (pos, vec3_origin, 0, 20);
+		R_DecalImpact (pos, ZDECAL_BULLET);	// Zero
 		break;
 
 	case TE_EXPLOSION:			// rocket explosion

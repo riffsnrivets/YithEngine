@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.4.2-dev"
+#define ZERO_ENGINE_VERSION	"0.4.3-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -32,6 +32,15 @@ void		R_DrawSkelModel (entity_t *e);
 void		GLSkel_CreateShaders (void);
 void		Zero_SkelAddTestEntity (void);
 void		Zero_SkelInit (void);
+
+/* decals (r_decal.c, written by ChatGPT/Codex task K, wired by Claude) */
+enum { ZDECAL_BULLET, ZDECAL_BLOOD, ZDECAL_SCORCH };
+void		R_Decals_Init (void);
+void		R_Decals_CreateShaders (void);
+void		R_Decals_Clear (void);
+void		R_Decals_Draw (void);
+qboolean	R_DecalProject (const vec3_t pos, const vec3_t normal, int kind, float size);
+void		R_DecalImpact (const vec3_t pos, int kind);
 int		Zero_SkelNumAttachments (const entity_t *e);
 int		Zero_SkelNumHitboxes (const entity_t *e);
 qboolean	Zero_SkelAttachmentWorld (entity_t *e, const char *name, vec3_t out_origin, vec3_t out_forward, vec3_t out_right, vec3_t out_up);

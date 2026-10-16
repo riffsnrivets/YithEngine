@@ -74,6 +74,7 @@ CL_ClearState
 */
 void CL_ClearState (void)
 {
+	R_Decals_Clear ();	// Zero: decals hold entity pointers into the client state
 	if (!sv.active)
 		Host_ClearMemory ();
 

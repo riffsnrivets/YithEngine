@@ -1400,6 +1400,7 @@ static void GL_Init (void)
 
 	GLAlias_CreateShaders ();
 	GLSkel_CreateShaders ();	// Zero
+	R_Decals_CreateShaders ();
 	GLWorld_CreateShaders ();
 	GL_ClearBufferBindings ();
 }
