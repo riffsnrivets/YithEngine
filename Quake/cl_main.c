@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_main.c  -- client main loop
 
 #include "quakedef.h"
+#include "zero.h"
 #include "bgmusic.h"
 
 // we need to declare some mouse variables here, because the menu system
@@ -635,6 +636,7 @@ void CL_RelinkEntities (void)
 			cl_numvisedicts++;
 		}
 	}
+	Zero_SkelAddTestEntity ();	// Zero: z_skeltest preview model
 }
 
 

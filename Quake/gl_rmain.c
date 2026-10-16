@@ -757,6 +757,9 @@ void R_DrawEntitiesOnList (qboolean alphapass) //johnfitz -- added parameter
 				case mod_sprite:
 					R_DrawSpriteModel (currententity);
 					break;
+				case mod_skel:
+					R_DrawSkelModel (currententity);
+					break;
 			}
 		}
 		return;
@@ -784,6 +787,9 @@ void R_DrawEntitiesOnList (qboolean alphapass) //johnfitz -- added parameter
 			case mod_sprite:
 				R_DrawSpriteModel (currententity);
 				break;
+			case mod_skel:
+				R_DrawSkelModel (currententity);
+				break;
 		}
 	}
 
@@ -808,6 +814,9 @@ void R_DrawEntitiesOnList (qboolean alphapass) //johnfitz -- added parameter
 			case mod_sprite:
 				R_DrawSpriteModel (currententity);
 				break;
+			case mod_skel:
+				R_DrawSkelModel (currententity);
+				break;
 		}
 	}
 
@@ -831,6 +840,9 @@ void R_DrawEntitiesOnList (qboolean alphapass) //johnfitz -- added parameter
 				break;
 			case mod_sprite:
 				R_DrawSpriteModel (currententity);
+				break;
+			case mod_skel:
+				R_DrawSkelModel (currententity);
 				break;
 		}
 	}
@@ -1011,6 +1023,9 @@ void R_ShowTris (void)
 				break;
 			case mod_sprite:
 				R_DrawSpriteModel (currententity);
+				break;
+			case mod_skel:
+				R_DrawSkelModel (currententity);
 				break;
 			default:
 				break;

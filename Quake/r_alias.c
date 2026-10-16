@@ -1209,3 +1209,12 @@ void R_DrawAliasModel_ShowTris (entity_t *e)
 
 	glPopMatrix ();
 }
+
+/* Zero: lighting for skeletal models, same rules as Quake models */
+void R_SkelPrepareLighting (entity_t *e, float *shadevec, qboolean *ob)
+{
+	overbright = !!gl_overbright_models.value;
+	R_SetupAliasLighting (e);
+	VectorCopy (shadevector, shadevec);
+	*ob = overbright;
+}

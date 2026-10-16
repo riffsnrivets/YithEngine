@@ -401,7 +401,7 @@ extern	trivertx_t	*poseverts[MAXALIASFRAMES];
 // Whole model
 //
 
-typedef enum {mod_brush, mod_sprite, mod_alias} modtype_t;
+typedef enum {mod_brush, mod_sprite, mod_alias, mod_skel} modtype_t;	// Zero: mod_skel = IQM skeletal
 
 #define	EF_ROCKET	1			// leave a trail
 #define	EF_GRENADE	2			// leave a trail
@@ -423,6 +423,7 @@ typedef enum {mod_brush, mod_sprite, mod_alias} modtype_t;
 
 typedef struct qmodel_s
 {
+	struct zskel_s	*skel;	/* Zero: skeletal model data (mod_skel) */
 	struct qmodel_s *lod[2];
 	qboolean lod_checked;
 	char		name[MAX_QPATH];
@@ -535,3 +536,6 @@ byte	*Mod_NoVisPVS (qmodel_t *model);
 void Mod_SetExtraFlags (qmodel_t *mod);
 
 #endif	/* GL_MODEL_H */
+
+void	Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len);
+void	Mod_SkelFreeGL (qmodel_t *mod);

@@ -1399,6 +1399,7 @@ static void GL_Init (void)
 	//johnfitz
 
 	GLAlias_CreateShaders ();
+	GLSkel_CreateShaders ();	// Zero
 	GLWorld_CreateShaders ();
 	GL_ClearBufferBindings ();
 }

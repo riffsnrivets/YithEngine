@@ -27,7 +27,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #define STB_IMAGE_WRITE_STATIC
 #include "stb_image_write.h"
 
-#define LODEPNG_NO_COMPILE_DECODER
+/* Zero: PNG decoding enabled (skins from the Blender pipeline are PNG) */
 #define LODEPNG_NO_COMPILE_CPP
 #define LODEPNG_NO_COMPILE_ANCILLARY_CHUNKS
 #define LODEPNG_NO_COMPILE_ERROR_TEXT
@@ -78,6 +78,7 @@ returns a pointer to hunk allocated RGBA data
 TODO: search order: tga png jpg pcx lmp
 ============
 */
+byte *Image_LoadPNG (const char *path, int *width, int *height);
 byte *Image_LoadImage (const char *name, int *width, int *height)
 {
 	FILE	*f;
@@ -87,12 +88,49 @@ byte *Image_LoadImage (const char *name, int *width, int *height)
 	if (f)
 		return Image_LoadTGA (f, width, height);
 
+	q_snprintf (loadfilename, sizeof(loadfilename), "%s.png", name);	// Zero
+	COM_FOpenFile (loadfilename, &f, NULL);
+	if (f)
+	{
+		fclose (f);
+		return Image_LoadPNG (loadfilename, width, height);
+	}
+
 	q_snprintf (loadfilename, sizeof(loadfilename), "%s.pcx", name);
 	COM_FOpenFile (loadfilename, &f, NULL);
 	if (f)
 		return Image_LoadPCX (f, width, height);
 
 	return NULL;
+}
+
+/*
+============
+Image_LoadPNG -- Zero: returns hunk allocated RGBA data
+============
+*/
+byte *Image_LoadPNG (const char *path, int *width, int *height)
+{
+	byte		*file, *rgba, *out;
+	unsigned	w, h, error;
+	int		mark = Hunk_LowMark ();
+
+	file = COM_LoadHunkFile (path, NULL);
+	if (!file)
+		return NULL;
+	error = lodepng_decode32 (&rgba, &w, &h, file, com_filesize);
+	Hunk_FreeToLowMark (mark);
+	if (error)
+	{
+		Con_Printf ("Image_LoadPNG: %s: decode error %u\n", path, error);
+		return NULL;
+	}
+	out = (byte *) Hunk_Alloc (w * h * 4);
+	memcpy (out, rgba, w * h * 4);
+	lodepng_free (rgba);
+	*width = w;
+	*height = h;
+	return out;
 }
 
 //==============================================================================

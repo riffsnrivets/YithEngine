@@ -235,6 +235,9 @@ void Mod_ClearAll (void)
 	{
 		if (mod->type != mod_alias)
 		{
+			if (mod->type == mod_skel && !isDedicated)
+				Mod_SkelFreeGL (mod);	// Zero: its hunk data goes away with the map
+			mod->skel = NULL;
 			mod->needload = true;
 			TexMgr_FreeTexturesForOwner (mod); //johnfitz
 		}
@@ -253,6 +256,8 @@ void Mod_ResetAll (void)
 	{
 		if (!mod->needload) //otherwise Mod_ClearAll() did it already
 			TexMgr_FreeTexturesForOwner (mod);
+		if (mod->type == mod_skel && !mod->needload && !isDedicated)
+			Mod_SkelFreeGL (mod);	// Zero
 		memset(mod, 0, sizeof(qmodel_t));
 	}
 	mod_numknown = 0;
@@ -448,6 +453,15 @@ static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 
 	case IDSPRITEHEADER:
 		Mod_LoadSpriteModel (mod, buf);
+		break;
+
+	case ('I' | ('N' << 8) | ('T' << 16) | ('E' << 24)):	// Zero: "INTERQUAKEMODEL\0"
+		if (!memcmp (buf, "INTERQUAKEMODEL", 16))
+		{
+			Mod_LoadSkelModel (mod, buf, com_filesize);
+			break;
+		}
+		Mod_LoadBrushModel (mod, buf);
 		break;
 
 	default:

@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.3.2-dev"
+#define ZERO_ENGINE_VERSION	"0.4.0-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -27,6 +27,10 @@ void		Zero_SetPS1Uniform (int loc);
 void		Zero_Bench_f (void);
 void		CL_BoomTest_f (void);
 void		Zero_MergeStaticBrushModels (void);
+void		R_DrawSkelModel (entity_t *e);
+void		GLSkel_CreateShaders (void);
+void		Zero_SkelAddTestEntity (void);
+void		Zero_SkelInit (void);
 void		V_ExplosionKick (const vec3_t org);
 void		R_BoomExplosion (const vec3_t org, qboolean is_tar);
 

@@ -97,6 +97,9 @@ typedef struct entity_s
 	int z_lod_level;
 	qboolean z_lod_cheap;
 	int	z_merged_frame;	/* Zero: static brush model drawn with the world this frame */
+	struct qmodel_s	*z_skel_model;	/* Zero: skeletal animation state (render side) */
+	int	z_skel_seq, z_skel_prevseq;
+	double	z_skel_start, z_skel_prevtime;
 } entity_t;
 
 // !!! if this is changed, it must be changed in asm_draw.h too !!!

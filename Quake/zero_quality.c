@@ -309,6 +309,7 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_ps1_depth);
 	Cmd_AddCommand ("z_status", Zero_Status_f);
 	Cmd_AddCommand ("z_bench", Zero_Bench_f);
+	Zero_SkelInit ();
 	Cmd_AddCommand ("z_benchstages", Zero_BenchStages_f);
 	Cmd_AddCommand ("z_boomtest", CL_BoomTest_f);
 }
