@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero_gameapi.h"
 
 typedef struct
 {
@@ -362,6 +363,11 @@ void PR_ExecuteProgram (func_t fnum)
 	edict_t		*ed;
 	int		exitdepth;
 
+	if (fnum >= ZQC_MARK_BASE)
+	{	// Zero: engine code calling a script-owned entity's QC field (e.g. use)
+		Zero_QCMarkerCall (fnum);
+		return;
+	}
 	if (!fnum || fnum >= progs->numfunctions)
 	{
 		if (pr_global_struct->self)
@@ -607,6 +613,11 @@ void PR_ExecuteProgram (func_t fnum)
 		pr_argc = st->op - OP_CALL0;
 		if (!OPA->function)
 			PR_RunError("NULL function");
+		if (OPA->function >= ZQC_MARK_BASE)
+		{	// Zero: a script-owned entity's th_pain / th_die / touch / use
+			Zero_QCMarkerCall (OPA->function);
+			break;
+		}
 		newf = &pr_functions[OPA->function];
 		if (newf->first_statement < 0)
 		{ // Built-in function

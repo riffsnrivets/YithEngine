@@ -19,13 +19,32 @@ Her varlığın tek sahibi vardır: Lua, QuakeC'nin varlığına yazamaz, okuyab
 
 ## engine.*
 `log, time, random, players, precache_model, precache_sound, spawn, remove, owned, get, set,
-setmodel, setsize, think(id, gecikme, fn), on(id, "touch"|"blocked", fn), sound(id, kanal, ad,
+setmodel, setsize, think(id, gecikme, fn), on(id, "touch"|"blocked"|"damage"|"die"|"use", fn), sound(id, kanal, ad,
 ses, zayıflama), centerprint(oyuncu, metin), trace(bas, son [, yoksay]), find(sinif [, sonraki]),
 net_set(oyuncu|0, anahtar, değer), player(slot), slot(id)`
 
 `net_set`: istemci betiğine (HUD) değer yollar; 0 = herkes. Güvenilir kanaldan gider, yeniden bağlanma ve
 kayıt yüklemede kendiliğinden tekrar gönderilir. Varlık kimlikleri kayıt yüklemede değişir, oyuncu slotları değişmez.
 Vektörler `{x=, y=, z=}` veya `{1, 2, 3}`. Sabitler: `engine.SOLID_*`, `engine.MOVETYPE_*`, `engine.EF_*`.
+
+### Yaratıklar (0.5.7)
+| Fonksiyon | Ne yapar |
+|---|---|
+| `seq(id, ad|indeks)` → indeks | iskelet modelinde sekans başlatır (aynı sekans oynuyorsa saati sıfırlamaz) |
+| `seq_info(id)` → `{name, index, time, duration, done}` | çalan sekans |
+| `walkmove(id, yaw, mesafe)` → bool | Quake canavar yürüyüşü: merdiven çıkar, kenardan düşmez |
+| `droptofloor(id)` → bool | yere indirir |
+| `takedamage(id, can)` | oyunun hasar kuralları (QuakeC T_Damage, zırh, patlamalar) bu varlığa işler; `can<=0` kapatır |
+| `damage(hedef, saldiran, miktar)` | QuakeC T_Damage üzerinden hasar verir |
+| `can_see(id, hedef)` → bool | göz hizasından görüş hattı |
+| `attachment(id, "muzzle"|"eyes"|...)` → vektör | iskelet bağlantı noktasının dünya konumu (sunucu pozu) |
+| `effect("gunshot"|"blood"|"spark"|"explosion", konum)` | efekt |
+| `muzzleflash(id)` | namlu ışığı |
+
+Olaylar: `damage(self, saldiran, miktar, hit)`, `die(self, saldiran, hit)`, `use(self, kullanan)`.
+`hit = {group, part, point, dir}` — group: modelin `.zsk` hitbox grubu (soldier: 1 kafa, 2 göğüs, 3 karın,
+4/5 kollar, 6/7 bacaklar; 0 = bilinmiyor/sıçrama hasarı), part: kemik adı, dir: atışın yönü
+(ölüm yönü için). Vuruş tespiti sunucuda modelin o anki pozuyla yapılır.
 
 ## İstemci betiği — `scripts/client/main.lua`
 Sadece sunum: sunucudan gelen değerleri ve oyuncu istatistiklerini okur, çizer; oyunu değiştiremez.

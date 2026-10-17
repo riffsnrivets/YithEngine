@@ -442,13 +442,18 @@ static int L_on (lua_State *L)
 	zentity_t	id = ZL_CheckOwned (L, 1);
 	const char	*kind = luaL_checkstring (L, 2);
 	uint32_t	flags;
-	if (strcmp (kind, "touch") && strcmp (kind, "blocked"))
-		luaL_argerror (L, 2, "\"touch\" or \"blocked\"");
+	if (strcmp (kind, "touch") && strcmp (kind, "blocked") && strcmp (kind, "damage") && strcmp (kind, "die") && strcmp (kind, "use"))
+		luaL_argerror (L, 2, "\"touch\", \"blocked\", \"damage\", \"die\" or \"use\"");
 	if (!lua_isnil (L, 3))
 		luaL_checktype (L, 3, LUA_TFUNCTION);
 	ZL_SetHandler (L, id, kind, 3);
 	flags = (ZL_HasHandler (L, id, "touch") ? ZH_TOUCH : 0) | (ZL_HasHandler (L, id, "blocked") ? ZH_BLOCKED : 0);
 	ZL_CheckResult (L, zl_api->SetHandlers (zl_ctx, id, flags), "on");
+	if (!strcmp (kind, "use"))
+	{
+		edict_t *e = Zero_EntFromId (id);
+		e->v.use = lua_isnil (L, 3) ? 0 : ZQC_MARK_BASE + ZQC_MARK_USE;
+	}
 	return 0;
 }
 
@@ -635,6 +640,324 @@ static int L_phys_remove (lua_State *L)
 	return 0;
 }
 
+/* ---- creatures: sequences, movement, damage (0.5.7) ---- */
+
+int Zero_SkelSvFindSeq (edict_t *e, const char *name);
+qboolean Zero_SkelSvSeq (edict_t *e, int seq);
+qboolean Zero_SkelSvSeqInfo (edict_t *e, const char **name, int *index, double *time, double *duration, qboolean *done);
+qboolean Zero_SkelSvAttachment (edict_t *e, const char *name, float out[3]);
+int Zero_SkelSvHitRay (edict_t *e, const float start[3], const float dir[3], const char **part, float point[3]);
+qboolean SV_movestep (edict_t *ent, vec3_t move, qboolean relink);
+static qboolean ZL_PCall (int nargs, int nresults);
+int Zero_QCFunction (const char *name);
+int *Zero_QCGlobalInt (const char *name);
+
+static void ZL_SetFuncField (edict_t *e, const char *field, int value)
+{
+	eval_t *v = GetEdictFieldValue (e, field);
+	if (v)
+		v->function = value;
+}
+
+static edict_t *ZL_Edict (lua_State *L, int idx, qboolean owned)
+{
+	zentity_t id = owned ? ZL_CheckOwned (L, idx) : ZL_CheckId (L, idx);
+	edict_t *e = Zero_EntFromId (id);
+	if (!e || e->free)
+		luaL_error (L, "entity %I is gone", (lua_Integer) id);
+	return e;
+}
+
+static int L_seq (lua_State *L)
+{
+	edict_t	*e = ZL_Edict (L, 1, true);
+	int	seq = lua_type (L, 2) == LUA_TNUMBER ? (int) lua_tointeger (L, 2) : Zero_SkelSvFindSeq (e, luaL_checkstring (L, 2));
+	if (!Zero_SkelSvSeq (e, seq))
+		return luaL_error (L, "seq: no sequence '%s' on this model", lua_tostring (L, 2));
+	lua_pushinteger (L, seq);
+	return 1;
+}
+
+static int L_seq_info (lua_State *L)
+{
+	edict_t		*e = ZL_Edict (L, 1, false);
+	const char	*name;
+	int		index;
+	double		t, dur;
+	qboolean	done;
+	if (!Zero_SkelSvSeqInfo (e, &name, &index, &t, &dur, &done))
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	lua_createtable (L, 0, 5);
+	lua_pushstring (L, name); lua_setfield (L, -2, "name");
+	lua_pushinteger (L, index); lua_setfield (L, -2, "index");
+	lua_pushnumber (L, t); lua_setfield (L, -2, "time");
+	lua_pushnumber (L, dur); lua_setfield (L, -2, "duration");
+	lua_pushboolean (L, done); lua_setfield (L, -2, "done");
+	return 1;
+}
+
+/* Quake monster walking: steps up stairs, will not walk off ledges */
+static int L_walkmove (lua_State *L)
+{
+	edict_t	*e = ZL_Edict (L, 1, true);
+	float	yaw = DEG2RAD ((float) luaL_checknumber (L, 2)), dist = (float) luaL_checknumber (L, 3);
+	vec3_t	move;
+	int	oldself = pr_global_struct->self;
+	qboolean ok;
+	if (e->v.movetype != MOVETYPE_STEP)
+		e->v.movetype = MOVETYPE_STEP;
+	if (!((int) e->v.flags & (FL_ONGROUND | FL_FLY | FL_SWIM)))
+	{
+		lua_pushboolean (L, 0);
+		return 1;
+	}
+	move[0] = cosf (yaw) * dist;
+	move[1] = sinf (yaw) * dist;
+	move[2] = 0;
+	ok = SV_movestep (e, move, true);	/* may touch triggers: QuakeC runs, with its own self */
+	pr_global_struct->self = oldself;
+	lua_pushboolean (L, ok);
+	return 1;
+}
+
+static int L_droptofloor (lua_State *L)
+{
+	edict_t	*e = ZL_Edict (L, 1, true);
+	vec3_t	end;
+	trace_t	tr;
+	VectorCopy (e->v.origin, end);
+	end[2] -= 256;
+	tr = SV_Move (e->v.origin, e->v.mins, e->v.maxs, end, MOVE_NORMAL, e);
+	if (tr.fraction == 1 || tr.allsolid)
+	{
+		lua_pushboolean (L, 0);
+		return 1;
+	}
+	VectorCopy (tr.endpos, e->v.origin);
+	SV_LinkEdict (e, false);
+	e->v.flags = (int) e->v.flags | FL_ONGROUND;
+	e->v.groundentity = EDICT_TO_PROG (tr.ent);
+	if (e->v.movetype == MOVETYPE_NONE)
+		e->v.movetype = MOVETYPE_STEP;
+	lua_pushboolean (L, 1);
+	return 1;
+}
+
+/* the game's damage rules see this entity: QuakeC T_Damage, armour, weapons, explosions.
+   Its th_pain / th_die come back to the script as "damage" / "die". Not FL_MONSTER:
+   QuakeC would try to run its monster AI on it. */
+static int L_takedamage (lua_State *L)
+{
+	edict_t *e = ZL_Edict (L, 1, true);
+	float hp = (float) luaL_optnumber (L, 2, 50);
+	if (hp > 0)
+	{
+		e->v.takedamage = DAMAGE_AIM;
+		e->v.health = hp;
+		ZL_SetFuncField (e, "th_pain", ZQC_MARK_BASE + ZQC_MARK_PAIN);
+		ZL_SetFuncField (e, "th_die", ZQC_MARK_BASE + ZQC_MARK_DIE);
+		if (e->v.solid == SOLID_NOT || e->v.solid == SOLID_TRIGGER)
+			e->v.solid = SOLID_SLIDEBOX;
+	}
+	else
+		e->v.takedamage = DAMAGE_NO;
+	SV_LinkEdict (e, false);
+	return 0;
+}
+
+static int L_damage (lua_State *L)
+{
+	edict_t		*targ = ZL_Edict (L, 1, false), *att = ZL_Edict (L, 2, false);
+	float		amount = (float) luaL_checknumber (L, 3);
+	int		f = Zero_QCFunction ("T_Damage");
+	int		oldself = pr_global_struct->self, oldother = pr_global_struct->other;
+	if (!targ->v.takedamage || !(amount > 0))
+		return 0;
+	if (!f)
+	{
+		targ->v.health -= amount;	/* a progs without T_Damage */
+		return 0;
+	}
+	G_INT (OFS_PARM0) = EDICT_TO_PROG (targ);
+	G_INT (OFS_PARM1) = EDICT_TO_PROG (att);
+	G_INT (OFS_PARM2) = EDICT_TO_PROG (att);
+	G_FLOAT (OFS_PARM3) = amount;
+	PR_ExecuteProgram (f);
+	pr_global_struct->self = oldself;
+	pr_global_struct->other = oldother;
+	return 0;
+}
+
+static void ZL_EyePos (edict_t *e, float out[3])
+{
+	if (Zero_SkelSvAttachment (e, "eyes", out))
+		return;
+	VectorCopy (e->v.origin, out);
+	out[2] += e->v.view_ofs[2] ? e->v.view_ofs[2] : (e->v.maxs[2] - 6);
+}
+
+static int L_can_see (lua_State *L)
+{
+	edict_t	*e = ZL_Edict (L, 1, false), *t = ZL_Edict (L, 2, false);
+	vec3_t	a, b;
+	trace_t	tr;
+	ZL_EyePos (e, a);
+	ZL_EyePos (t, b);
+	tr = SV_Move (a, vec3_origin, vec3_origin, b, MOVE_NOMONSTERS, e);
+	lua_pushboolean (L, tr.fraction == 1 && !tr.startsolid);
+	return 1;
+}
+
+static int L_attachment (lua_State *L)
+{
+	edict_t	*e = ZL_Edict (L, 1, false);
+	float	p[3];
+	if (!Zero_SkelSvAttachment (e, luaL_checkstring (L, 2), p))
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	ZL_PushVec (L, p);
+	return 1;
+}
+
+static int L_effect (lua_State *L)
+{
+	const char	*kind = luaL_checkstring (L, 1);
+	float		p[3];
+	vec3_t		org, zero = {0, 0, 0};
+	ZL_CheckVec (L, 2, p);
+	VectorCopy (p, org);
+	if (!strcmp (kind, "blood"))
+	{
+		SV_StartParticle (org, zero, 73, 24);
+		return 0;
+	}
+	MSG_WriteByte (&sv.datagram, svc_temp_entity);
+	if (!strcmp (kind, "gunshot")) MSG_WriteByte (&sv.datagram, TE_GUNSHOT);
+	else if (!strcmp (kind, "spark")) MSG_WriteByte (&sv.datagram, TE_SPIKE);
+	else if (!strcmp (kind, "explosion")) MSG_WriteByte (&sv.datagram, TE_EXPLOSION);
+	else return luaL_argerror (L, 1, "gunshot, blood, spark or explosion");
+	MSG_WriteCoord (&sv.datagram, org[0], sv.protocolflags);
+	MSG_WriteCoord (&sv.datagram, org[1], sv.protocolflags);
+	MSG_WriteCoord (&sv.datagram, org[2], sv.protocolflags);
+	return 0;
+}
+
+static int L_muzzleflash (lua_State *L)
+{
+	edict_t *e = ZL_Edict (L, 1, true);
+	e->v.effects = (int) e->v.effects | EF_MUZZLEFLASH;
+	return 0;
+}
+
+/* where the last hit landed: the trace QuakeC's hitscan just made, else the
+   direction from the attacker. Pushes the hit table. */
+static void ZL_PushHit (lua_State *L, edict_t *self, edict_t *attacker)
+{
+	float		start[3], dir[3], point[3];
+	const char	*part = "";
+	int		group = 0;
+	edict_t		*te = PROG_TO_EDICT (pr_global_struct->trace_ent);
+
+	if (attacker && attacker != sv.edicts)
+	{
+		VectorCopy (attacker->v.origin, start);
+		start[2] += attacker->v.view_ofs[2];
+	}
+	else
+		VectorCopy (self->v.origin, start);
+	if (te == self)
+	{
+		VectorSubtract (pr_global_struct->trace_endpos, start, dir);
+		VectorNormalize (dir);
+		group = Zero_SkelSvHitRay (self, start, dir, &part, point);
+		if (!group)
+			VectorCopy (pr_global_struct->trace_endpos, point);
+	}
+	else
+	{
+		/* splash or projectile: from the attacker towards the body centre */
+		float c[3];
+		VectorAdd (self->v.absmin, self->v.absmax, c);
+		VectorScale (c, 0.5f, c);
+		VectorSubtract (c, start, dir);
+		VectorNormalize (dir);
+		VectorCopy (c, point);
+	}
+	lua_createtable (L, 0, 4);
+	lua_pushinteger (L, group); lua_setfield (L, -2, "group");
+	lua_pushstring (L, part); lua_setfield (L, -2, "part");
+	ZL_PushVec (L, point); lua_setfield (L, -2, "point");
+	ZL_PushVec (L, dir); lua_setfield (L, -2, "dir");
+}
+
+/* pr_exec.c: QuakeC called a field of a script-owned entity (th_pain, th_die, use ...) */
+void Zero_QCMarkerCall (int func)
+{
+	lua_State	*L = zl.L;
+	edict_t		*self = PROG_TO_EDICT (pr_global_struct->self);
+	zentity_t	id = Zero_EntId (self);
+	int		kind = func - ZQC_MARK_BASE, top, nargs;
+	const char	*name;
+
+	if (!L || !ZL_Owned (id))
+		return;		/* stale marker (owner gone): behave like SUB_Null */
+	switch (kind)
+	{
+	case ZQC_MARK_PAIN:	name = "damage"; break;
+	case ZQC_MARK_DIE:	name = "die"; break;
+	case ZQC_MARK_USE:	name = "use"; break;
+	case ZQC_MARK_TOUCH:	name = "touch"; break;
+	case ZQC_MARK_BLOCKED:	name = "blocked"; break;
+	default:		return;
+	}
+	top = lua_gettop (L);
+	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_handlers_ref);
+	if (lua_rawgeti (L, -1, (lua_Integer) id) != LUA_TTABLE || lua_getfield (L, -1, name) != LUA_TFUNCTION)
+	{
+		lua_settop (L, top);
+		return;
+	}
+	lua_remove (L, -2);
+	lua_remove (L, -2);
+	lua_pushinteger (L, (lua_Integer) id);
+	if (kind == ZQC_MARK_PAIN)
+	{
+		edict_t *att = G_EDICT (OFS_PARM0);
+		lua_pushinteger (L, (lua_Integer) Zero_EntId (att));
+		lua_pushnumber (L, G_FLOAT (OFS_PARM1));
+		ZL_PushHit (L, self, att);
+		nargs = 4;
+	}
+	else if (kind == ZQC_MARK_DIE)
+	{
+		int	*g = Zero_QCGlobalInt ("damage_attacker");
+		edict_t	*att = g ? PROG_TO_EDICT (*g) : sv.edicts;
+		lua_pushinteger (L, (lua_Integer) Zero_EntId (att));
+		ZL_PushHit (L, self, att);
+		nargs = 3;
+	}
+	else
+	{
+		edict_t *o = PROG_TO_EDICT (pr_global_struct->other);
+		if (kind == ZQC_MARK_USE)
+		{
+			int *g = Zero_QCGlobalInt ("activator");
+			if (g)
+				o = PROG_TO_EDICT (*g);
+		}
+		lua_pushinteger (L, (lua_Integer) Zero_EntId (o));
+		nargs = 2;
+	}
+	ZL_PCall (nargs, 0);
+	if (zl.L)
+		lua_settop (zl.L, top);
+}
+
 /* player slots (1..maxclients) are stable across a savegame load, entity ids are not */
 static int L_player (lua_State *L)
 {
@@ -667,6 +990,9 @@ static const luaL_Reg zl_engine_funcs[] =
 	{"trace", L_trace}, {"find", L_find}, {"net_set", L_net_set}, {"player", L_player}, {"slot", L_slot},
 	{"phys_box", L_phys_box}, {"phys_sphere", L_phys_sphere}, {"phys_impulse", L_phys_impulse},
 	{"phys_blast", L_phys_blast}, {"phys_remove", L_phys_remove},
+	{"seq", L_seq}, {"seq_info", L_seq_info}, {"walkmove", L_walkmove}, {"droptofloor", L_droptofloor},
+	{"takedamage", L_takedamage}, {"damage", L_damage}, {"can_see", L_can_see}, {"attachment", L_attachment},
+	{"effect", L_effect}, {"muzzleflash", L_muzzleflash},
 	{NULL, NULL}
 };
 
@@ -904,12 +1230,14 @@ static void ZL_CallHook (const char *name, zentity_t ent, qboolean with_ent)
 static void ZL_EntityEvent (const char *kind, zentity_t ent, zentity_t other)
 {
 	lua_State *L = zl.L;
+	int top;
 	if (!L)
 		return;
+	top = lua_gettop (L);	/* may run nested inside a script call: keep its stack */
 	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_handlers_ref);
 	if (lua_rawgeti (L, -1, (lua_Integer) ent) != LUA_TTABLE || lua_getfield (L, -1, kind) != LUA_TFUNCTION)
 	{
-		lua_settop (L, 0);
+		lua_settop (L, top);
 		return;
 	}
 	lua_remove (L, -2);

@@ -117,6 +117,11 @@ typedef struct
 
 enum { ZPRE_MODEL, ZPRE_SOUND };
 enum { ZSTR_CLASSNAME, ZSTR_TARGETNAME, ZSTR_TARGET, ZSTR_MODEL, ZSTR_NETNAME, ZSTR_MESSAGE, ZSTR_NUM };
+/* QC function fields of script-owned entities hold markers above every real
+   function index; the interpreter hands such calls to the owner (pr_exec.c) */
+#define ZQC_MARK_BASE	0x40000000
+enum { ZQC_MARK_TOUCH = 1, ZQC_MARK_BLOCKED, ZQC_MARK_PAIN, ZQC_MARK_DIE, ZQC_MARK_USE };
+void Zero_QCMarkerCall (int func);
 #define ZH_TOUCH	(1u << 0)
 #define ZH_BLOCKED	(1u << 1)
 

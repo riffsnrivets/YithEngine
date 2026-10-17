@@ -1208,6 +1208,14 @@ static int	zs_stat_eval;
 static int	zs_stat_skipped;
 static int	zs_stat_shared;
 
+/* the zero_skel model behind a skeletal qmodel (server-side poses, hitboxes) */
+zskel_model_t *Zero_SkelLibModel (qmodel_t *m)
+{
+	if (!m || m->type != mod_skel || !m->skel)
+		return NULL;
+	return ((zskel_t *) m->skel)->zm;
+}
+
 static void ZR_Clear (void);
 void Zero_SkelClearCache (void)
 {

@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.5.6-dev"
+#define ZERO_ENGINE_VERSION	"0.5.7-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -86,4 +86,7 @@ void		ZeroLuaCL_Open (void);
 void		ZeroLuaCL_Close (void);
 void		ZeroLuaCL_Draw (void);
 void		Zero_GameMapEnd (void);
+/* zero_skel_sv.c: skeletal pose on the server (hitboxes, attachments) */
+void Zero_SkelSvReset (void);
+
 #endif

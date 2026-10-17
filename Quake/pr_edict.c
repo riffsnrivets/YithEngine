@@ -269,6 +269,19 @@ static dfunction_t *ED_FindFunction (const char *fn_name)
 	return NULL;
 }
 
+/* Zero: lookups for the script backends */
+int Zero_QCFunction (const char *name)
+{
+	dfunction_t *f = ED_FindFunction (name);
+	return f ? (int) (f - pr_functions) : 0;
+}
+
+int *Zero_QCGlobalInt (const char *name)
+{
+	ddef_t *g = ED_FindGlobal (name);
+	return g ? (int *) &pr_globals[g->ofs] : NULL;
+}
+
 /*
 ============
 GetEdictFieldValue
@@ -331,6 +344,11 @@ static const char *PR_ValueString (int type, eval_t *val)
 		q_snprintf (line, sizeof(line), "entity %i", NUM_FOR_EDICT(PROG_TO_EDICT(val->edict)) );
 		break;
 	case ev_function:
+		if (val->function < 0 || val->function >= progs->numfunctions)
+		{	// Zero: script-owned field marker
+			q_snprintf (line, sizeof(line), "<script>()");
+			break;
+		}
 		f = pr_functions + val->function;
 		q_snprintf (line, sizeof(line), "%s()", PR_GetString(f->s_name));
 		break;
@@ -384,6 +402,11 @@ static const char *PR_UglyValueString (int type, eval_t *val)
 		q_snprintf (line, sizeof(line), "%i", NUM_FOR_EDICT(PROG_TO_EDICT(val->edict)));
 		break;
 	case ev_function:
+		if (val->function < 0 || val->function >= progs->numfunctions)
+		{	// Zero: script-owned field marker
+			q_snprintf (line, sizeof(line), "SUB_Null");
+			break;
+		}
 		f = pr_functions + val->function;
 		q_snprintf (line, sizeof(line), "%s", PR_GetString(f->s_name));
 		break;

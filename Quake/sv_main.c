@@ -1604,6 +1604,7 @@ void SV_SpawnServer (const char *server)
 // serverflags are for cross level information (sigils)
 	pr_global_struct->serverflags = svs.serverflags;
 
+	Zero_SkelSvReset ();
 	Zero_GameMapStart (sv.name, sv.worldmodel->entities);
 
 	sv.active = true;

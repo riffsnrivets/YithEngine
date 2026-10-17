@@ -400,16 +400,16 @@ static zresult_t ZE_Schedule (zctx_t *ctx, zentity_t id, double nextthink)
 }
 
 /* legacy physics only raises touch / blocked when the field is non-zero; a
-   script-owned entity gets a marker value that is never executed as QC
-   (its events are routed by owner before any QC runs) */
-#define ZG_HANDLER_MARK	1
+   script-owned entity gets a marker value (ZQC_MARK_BASE + n) that is never a
+   real function: events are routed by owner, and a QC call through the field
+   is handed over by the interpreter */
 static zresult_t ZE_SetHandlers (zctx_t *ctx, zentity_t id, uint32_t flags)
 {
 	edict_t *e = ZG_Live (id);
 	if (!ctx || !e || (flags & ~(ZH_TOUCH | ZH_BLOCKED)))
 		return ZR_INVALID;
-	e->v.touch = (flags & ZH_TOUCH) ? ZG_HANDLER_MARK : 0;
-	e->v.blocked = (flags & ZH_BLOCKED) ? ZG_HANDLER_MARK : 0;
+	e->v.touch = (flags & ZH_TOUCH) ? ZQC_MARK_BASE + ZQC_MARK_TOUCH : 0;
+	e->v.blocked = (flags & ZH_BLOCKED) ? ZQC_MARK_BASE + ZQC_MARK_BLOCKED : 0;
 	return ZR_OK;
 }
 
