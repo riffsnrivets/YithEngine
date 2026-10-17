@@ -15,7 +15,12 @@
 #define ZD_BIAS 0.04f
 
 cvar_t z_decals = {"z_decals", "256", CVAR_ARCHIVE};
-cvar_t z_decal_fade = {"z_decal_fade", "30", CVAR_ARCHIVE};
+cvar_t z_decal_fade = {"z_decal_fade", "0", CVAR_NONE};	/* old name, unused (archived configs still set it) */
+/* marks stay until the pool is full (oldest goes first), like Half-Life; z_decal_life > 0
+   removes them after that many seconds, fading out over the last z_decal_fadeout seconds */
+cvar_t z_decal_life = {"z_decal_life", "0", CVAR_ARCHIVE};
+cvar_t z_decal_fadeout = {"z_decal_fadeout", "2", CVAR_ARCHIVE};
+cvar_t z_decal_max = {"z_decal_max", "512", CVAR_ARCHIVE};
 /* 0 = pixel (Quake-palette pixel art, nearest filter, hard edges, dithered fade, no blending)
    1 = smooth (filtered, soft alpha). Also picks the particle texture (r_part.c). */
 cvar_t z_fx_style = {"z_fx_style", "0", CVAR_ARCHIVE};
@@ -71,8 +76,8 @@ static int zd_atlas_style = -1;
 
 static int ZD_Budget (void)
 {
-	if (!(z_decals.value > 0)) return 0;
-	return (int)q_min(z_decals.value, ZD_MAX);
+	if (!(z_decals.value > 0)) return 0;	/* z_decals 0 = off */
+	return (int)CLAMP(1, z_decal_max.value, ZD_MAX);
 }
 
 void R_Decals_Clear (void)
@@ -535,7 +540,7 @@ void R_Decals_Draw (void)
 	zd_lasttime=cl.time;
 	/* Age/owner/budget cleanup even while decals or world drawing are disabled. */
 	for (i=0;i<ZD_MAX;i++) if (zd_pool[i].active) {
-		if (!ZD_OwnerUnchanged(&zd_pool[i]) || (z_decal_fade.value>0 && cl.time-zd_pool[i].born>=z_decal_fade.value)) zd_pool[i].active=false;
+		if (!ZD_OwnerUnchanged(&zd_pool[i]) || (z_decal_life.value>0 && cl.time-zd_pool[i].born>=z_decal_life.value)) zd_pool[i].active=false;
 		else active++;
 	}
 	while (active>budget) { i=ZD_Oldest(); if(i<0) break; zd_pool[i].active=false; active--; }
@@ -568,7 +573,7 @@ void R_Decals_Draw (void)
 		else VectorCopy(d->normal,normal);
 		if (DotProduct(rel,normal)<0) continue;
 		if (Zero_FogCullActive() && -DotProduct(rel,vpn)>Zero_FogCullDist()+64) continue;
-		if (z_decal_fade.value>0) alpha=CLAMP(0,1-(cl.time-d->born)/z_decal_fade.value,1);
+		if (z_decal_life.value>0) alpha=CLAMP(0,(z_decal_life.value-(cl.time-d->born))/q_max(0.05f,z_decal_fadeout.value),1);
 		ZD_Light(d,rgb);
 		for(j=0;j<d->count;j++) {
 			zd_drawvert_t *dst=&zd_batch[n++]; zd_vertex_t *src=&d->vertices[j];
@@ -649,7 +654,7 @@ static void ZD_FxStyle_f (cvar_t *var)
 
 void R_Decals_Init (void)
 {
-	Cvar_RegisterVariable(&z_decals); Cvar_RegisterVariable(&z_decal_fade);
+	Cvar_RegisterVariable(&z_decals); Cvar_RegisterVariable(&z_decal_fade); Cvar_RegisterVariable(&z_decal_life); Cvar_RegisterVariable(&z_decal_fadeout); Cvar_RegisterVariable(&z_decal_max);
 	Cvar_RegisterVariable(&z_fx_style); Cvar_SetCallback(&z_fx_style,ZD_FxStyle_f);
 	Cmd_AddCommand("z_decaltest",ZD_Test_f); Cmd_AddCommand("z_decalstats",ZD_Stats_f);
 	R_Decals_Clear();
