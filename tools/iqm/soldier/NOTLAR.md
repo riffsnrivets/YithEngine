@@ -5,16 +5,16 @@
 Tüm çalışmalar yalnızca `C:\Quake Zero\zero_engine\team\Q_antigravity\` dizini içinde, telifli hiçbir model/doku veya Half-Life SDK kodu kullanılmadan, sıfırdan prosedürel Blender 5.2 betiğiyle (`--background`) üretilmiş ve doğrulanmıştır:
 
 - **Model ve Yan Dosyalar (`out\models\`)**:
-  - `out\models\soldier.iqm` (`219,912` bayt — IQM v2, 3 mesh, 2843 köşe, **1120 üçgen**, 26 kemik, 7 sekans / 104 kare, `+X` ileri yön kuralı)
+  - `out\models\soldier.iqm` (`219,704` bayt — IQM v2, 3 mesh, 2843 köşe, **1120 üçgen**, 26 kemik, 7 sekans / 104 kare, `+X` ileri yön kuralı)
   - `out\models\soldier.png` (`256×128` RGBA PNG — `C:\Quake Zero\id1\PAK0.PAK` içindeki `gfx/palette.lmp` Quake paletine birebir nicemlenmiş 8 bölgeli piksel-sanatı doku atlası)
-  - `out\models\soldier.zsk` (`2,303` bayt — 7 `sequence`, 5 `event`, 2 `attachment`, 12 `hitbox`, 2 `controller`, 1 `bodygroup`, 15 `ragdoll` satırı)
+  - `out\models\soldier.zsk` (`2,356` bayt — 7 `sequence`, 7 `event`, 2 `attachment`, 12 `hitbox`, 2 `controller`, 1 `bodygroup`, 15 `ragdoll` satırı)
 - **Önizleme Görselleri (`out\`)**:
-  - `out\soldier_sequences_preview.png` (7 sekansın her birinden birer kare + `bodygroup 0: head_bare` karşılaştırmalı 4×2 etiketli önizleme sayfası; ayrıca `out\preview_1_idle.png` .. `out\preview_8_idle.png` tekil kareleri)
+  - `out\soldier_sequences_preview.png` (7 sekansın her birinden birer kare + `bodygroup 0: head_bare` karşılaştırmalı 4×2 etiketli önizleme sayfası; **yürüme (`out\preview_2_walk.png`) ve koşma (`out\preview_3_run.png`) kareleri diz bükülme yönünü net göstermek için tam yandan (`-Y` yan görünüm)** render edilmiştir)
   - `out\soldier_ragdoll_preview.png` (15 ragdoll kapsül/kutusunun asker mesh'i üzerine bindirilmiş Ön 3/4 ve Yan görünüm tel-kafes çizimi)
 - **Güncellenen Araçlar**:
   - `zero_export_skel.py`: Blender kemik özel özelliklerinden (`zr_shape`, `zr_radius`, `zr_length`, `zr_mass`, `zr_swing`, `zr_twist_min`, `zr_twist_max`) `.zsk` `ragdoll` satırlarını dışa aktaran ve `mesh_order` ile deterministik bodygroup mesh sırası sağlayan güncel dışa aktarıcı.
-  - `iqm_check.py`: IQM v2 + `.zsk` doğrulayıcısına `ragdoll` satırlarının sözdizimi, kemik varlığı, fiziksel sınırları, en yakın ragdoll ata kemiği (`nearest ragdoll ancestor`) zinciri, toplam kütle (`75.0 kg`) ve kapsül hacminin/uzanımının mesh hacmine (`V_ragdoll / V_mesh = 0.99`) yakınlığı kontrolleri eklendi.
-  - `create_soldier.py`: Asker iskeletini, 3 mesh'ini, Quake paletli dokusunu, 7 animasyonunu, bağlama noktalarını, isabet kutularını, ragdoll verilerini ve önizleme render'larını üreten Blender betiği.
+  - `iqm_check.py`: IQM v2 + `.zsk` doğrulayıcısına `ragdoll` satırlarının sözdizimi/hacim kontrollerinin yanı sıra **Görev Q2 kapsamında tüm sekans ve karelerde ileri kinematik (FK) çözümüyle diz ve dirsek bükülme yönü testi (`Hinge Check`)** eklendi.
+  - `create_soldier.py`: Asker iskeletini, 3 mesh'ini, Quake paletli dokusunu, 7 animasyonunu (düzeltilmiş diz/dirsek menteşe yönleri ve `death_back`/`death_fwd` ragdoll devralma olaylarıyla), bağlama noktalarını, isabet kutularını, ragdoll verilerini ve yandan görünüm önizleme render'larını üreten Blender betiği.
 
 ---
 
@@ -93,8 +93,8 @@ Her iki bağlama noktası da Quake dünya uzayında modelin önünde (`+X > 0`) 
 | 2 | `run` | 36 | 12 | 15 | Evet (`loop`) | `ACT_RUN` | Kare 3: `footstep left`, Kare 9: `footstep right` |
 | 3 | `shoot` | 48 | 10 | 15 | Hayır (tekil) | `ACT_RANGE_ATTACK1` | Kare 1: `muzzleflash` |
 | 4 | `pain` | 58 | 10 | 15 | Hayır (tekil) | `ACT_SMALL_FLINCH` | — |
-| 5 | `death_back` | 68 | 18 | 15 | Hayır (tekil) | `ACT_DIEBACKWARD` | — |
-| 6 | `death_fwd` | 86 | 18 | 15 | Hayır (tekil) | `ACT_DIEFORWARD` | — |
+| 5 | `death_back` | 68 | 18 | 15 | Hayır (tekil) | `ACT_DIEBACKWARD` | **Kare 6: `ragdoll`** (%35.3 — dengeyi kaybettiği an) |
+| 6 | `death_fwd` | 86 | 18 | 15 | Hayır (tekil) | `ACT_DIEFORWARD` | **Kare 7: `ragdoll`** (%41.2 — dizlerin çözülüp öne devrildiği an) |
 
 ---
 
@@ -143,7 +143,40 @@ ragdoll <bone> <capsule|sphere|box> <radius> <length> <mass> <swing_deg> <twist_
 
 ---
 
-## 6. Doğrulama Çıktısı (`iqm_check.py`)
+## 6. Görev Q2 — Animasyon Düzeltmeleri (Diz/Dirsek Menteşe Yönü ve Ragdoll Devralma Olayı)
+
+### 6.1. Kök Neden ve Diz/Dirsek Menteşe Yönü Düzeltmesi (`create_soldier.py`)
+- **Kök Neden**: `SoldierArmature` bind pozunda `thigh_l/r` kemikleri dizde hafifçe öne (`Blender -Y`, $\Delta y = -0.4$) eğimli iken `calf_l/r` kemikleri ayak bileğine doğru arkaya (`Blender +Y`, $\Delta y = +0.8$) eğimlidir. Blender'ın `roll = 0` yerel eksen atamasında bu eğim farkı nedeniyle `thigh_l/r` ve `calf_l/r` kemiklerinin yerel $+X$ dönüş eksenleri zıt yönlüdür:
+  - `thigh_l/r` üzerinde `rx_deg < 0` dizi **öne (`Quake +X`)** kaldırır, `rx_deg > 0` uyluğu **geriye (`Quake -X`)** savurur.
+  - `calf_l/r` üzerinde **`rx_deg > 0`** alt bacağı **geriye (`Quake -X`)** büker; negatif açı ise dizi ters (öne) kırar.
+- **Uygulanan Düzeltme**:
+  - Tüm sekanslarda (`idle`, `walk`, `run`, `shoot`, `pain`, `death_back`, `death_fwd`) `calf_l` ve `calf_r` yerel $X$ açıları pozitif (`rx_deg > 0`) olacak şekilde düzeltildi:
+    - `walk`: Duruş fazında hafif doğal bükülme, kalkış/salınım fazında $45.2^\circ$'ye kadar arkaya bükülme (`knee=13.7..45.2 deg`).
+    - `run`: İtki ve topuk çekiş fazında $75.7^\circ$'ye kadar belirgin arkaya katlanma (`knee=21.7..75.7 deg`).
+    - `pain`, `death_back`, `death_fwd`: Sarsılma ve dizlerin çözülmesi esnasında alt bacak yalnızca geriye katlanır (`5.7..64.2 deg`).
+  - `death_back` ve `death_fwd` sekanslarındaki `forearm_l` ve `forearm_r` kemiklerinde dirseği ters (geriye) açan pozitif `rx_deg` değerleri kaldırıldı; tüm sekanslarda dirsekler yalnızca ileri/yukarı (`rx_deg <= 0`, toplam bükülme `45.6..55.1 deg`) bükülmektedir.
+
+### 6.2. `iqm_check.py` Otomatik Diz ve Dirsek Menteşe Testi (`Hinge Check`)
+`iqm_check.py` içine tüm sekans ve karelerin (104 kare) tam ileri kinematik (FK) kemik matrislerini çözen otomatik bir geometrik doğrulayıcı eklendi:
+- **Diz Testi (`thigh -> calf -> foot`)**:
+  - Her karede sol/sağ kalça vektörü $\mathbf{R}_{\text{hip}} = \text{normalize}(\mathbf{H}_r - \mathbf{H}_l)$ ve uyluk birim vektörü $\mathbf{u}_{\text{thigh}} = \text{normalize}(\mathbf{K} - \mathbf{H})$ hesaplanır.
+  - Uyluğa dik ileri (diz kapağı) normali $\mathbf{n}_{\text{fwd}} = \text{normalize}(\mathbf{u}_{\text{thigh}} \times \mathbf{R}_{\text{hip}})$ olarak bulunur.
+  - Ayak bileğinin (`foot_l/r`) kalça$\rightarrow$diz doğrultusuna göre ileri ofseti $(\mathbf{A} - \mathbf{K}) \cdot \mathbf{n}_{\text{fwd}}$ ölçülür. Ayak bileği kalça$\rightarrow$diz çizgisinin önüne geçerse (`forward_offset > 0.05`) ilgili sekans ve kare hatalı (`bad_knee_frames`) olarak raporlanır.
+- **Dirsek Testi (`upperarm -> forearm -> hand`)**:
+  - Üst kol ($\mathbf{u}_{\text{upper}}$) ve ön kol ($\mathbf{u}_{\text{fore}}$) vektörleri arasındaki bükülme açısı ile ön kolun omuz eksenine göre ileri/yukarı katlanma yönü kontrol edilir; ters bükülme (hiperekstansiyon) tespit edilen kareler `bad_elbow_frames` listesinde raporlanır.
+- Eski modelde 103 hatalı diz karesi ve 13 hatalı dirsek karesi yakalayan bu test, düzeltilmiş `soldier.iqm` üzerinde **`bad_knee_frames=0, bad_elbow_frames=0`** ile geçmektedir.
+
+### 6.3. Ölüm Sekanslarında `ragdoll` Devralma Olayı (`death_back` ve `death_fwd`)
+Motorun hibrit ölüm sistemi (animasyon $\rightarrow$ fiziksel ragdoll devralma + kas tonusu hedef pozu) için her iki ölüm sekansı 3 aşamalı olarak yeniden kurgulandı ve `.zsk` olayları eklendi:
+1. **Darbe Tepkisi (Kare 0..3)**: Göğse/sırta mermi darbesiyle gövde ve baş sarsılır, omuzlar savrulur.
+2. **Dizlerin Çözülmesi ve Dengenin Kaybedilmesi — Ragdoll Devralma Anı**:
+   - `event death_back 6 ragdoll` (18 karelik sekansın **6. karesi**, `%35.3`): Dizler bükülüp gövde geriye devrilirken denge tamamen kaybolur.
+   - `event death_fwd 7 ragdoll` (18 karelik sekansın **7. karesi**, `%41.2`): Dizler bükülüp asker öne doğru kapaklanmaya başlarken fizik devreye girer.
+3. **Yerde Son Duruş / Kas Tonusu Hedefi (Kare 12..17)**: Ragdoll fiziğinin ilk ~0.3 saniye boyunca kas tonusu hedefi olarak kullandığı doğal yerde yatış pozu.
+
+---
+
+## 7. Doğrulama Çıktısı (`iqm_check.py`)
 
 Komut:
 ```powershell
@@ -153,12 +186,21 @@ uv run python iqm_check.py out\models\soldier.iqm
 Çıktı:
 ```text
 === IQM v2 + ZSK Validation: soldier.iqm ===
-  Version: 2 | Size: 219912 bytes | Meshes: 3 (soldier_body, head_bare, head_helmet) | Verts: 2843 | Tris: 1120
-  Bones: 26 | Sequences: 7 | Total Frames: 104 | Frame Channels: 126
+  Version: 2 | Size: 219704 bytes | Meshes: 3 (soldier_body, head_bare, head_helmet) | Verts: 2843 | Tris: 1120
+  Bones: 26 | Sequences: 7 | Total Frames: 104 | Frame Channels: 125
   Vertex Weight Sum Range: 255..255 / 255 (1.0, 1.0)
-  ZSK Sidecar: 7 sequences, 5 events, 2 attachments, 12 hitboxes, 2 controllers, 1 bodygroups, 15 ragdoll parts
+  ZSK Sidecar: 7 sequences, 7 events, 2 attachments, 12 hitboxes, 2 controllers, 1 bodygroups, 15 ragdoll parts
     Attachment 'eyes' (bone 'head'): model_pos=(3.40, 0.00, 51.50)
     Attachment 'muzzle' (bone 'hand_r'): model_pos=(19.50, 3.80, 29.80)
     Ragdoll Summary: 15 parts (root='pelvis'), total_mass=75.0 kg, V_ragdoll=2550.1 vs V_mesh=2581.0 (ratio=0.99)
+  Hinge Check (Knee/Elbow): bad_knee_frames=0, bad_elbow_frames=0
+    Seq 'idle': knee=5.7..5.7 deg, elbow=45.6..50.0 deg
+    Seq 'walk': knee=13.7..45.2 deg, elbow=45.6..50.0 deg
+    Seq 'run': knee=21.7..75.7 deg, elbow=45.6..50.0 deg
+    Seq 'shoot': knee=5.7..11.7 deg, elbow=45.6..52.3 deg
+    Seq 'pain': knee=5.7..29.3 deg, elbow=45.6..53.7 deg
+    Seq 'death_back': knee=5.7..51.4 deg, elbow=45.6..55.1 deg
+    Seq 'death_fwd': knee=5.7..64.2 deg, elbow=45.6..54.6 deg
 RESULT: PASS (0 errors)
 ```
+

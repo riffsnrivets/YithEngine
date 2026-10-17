@@ -14,6 +14,8 @@ event walk 12 footstep right
 event run 3 footstep left
 event run 9 footstep right
 event shoot 1 muzzleflash
+event death_back 6 ragdoll
+event death_fwd 7 ragdoll
 
 attachment eyes head 0.000000 3.000000 3.400000
 attachment muzzle hand_r -1.746099 12.969134 -2.728140

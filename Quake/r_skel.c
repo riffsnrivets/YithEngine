@@ -1980,10 +1980,12 @@ static double ZR_HandoffTime (const zskel_t *sk, int seq)
 {
 	const zskelanim_t *a = &sk->anims[seq];
 	int i;
+	double def = q_min (0.55, 0.27 * a->num / (a->fps > 0 ? a->fps : 15));
+	/* the model's own "ragdoll" event wins when it comes earlier than the tuned default */
 	for (i = 0; i < sk->numevents; i++)
 		if (sk->events[i].seq == seq && !strcmp (sk->events[i].name, "ragdoll"))
-			return sk->events[i].frame / (a->fps > 0 ? a->fps : 15);
-	return q_min (0.55, 0.27 * a->num / (a->fps > 0 ? a->fps : 15));
+			return q_min (def, sk->events[i].frame / (a->fps > 0 ? a->fps : 15));
+	return def;
 }
 
 static void ZR_Trace (void *user, const float start[3], const float end[3], zphys_hit_t *out)
@@ -2258,7 +2260,7 @@ static zrinst_t *ZR_Create (entity_t *e, zskel_t *sk, float (*model)[12])
 			/* a little more than the animation had: the body is heavier than the keyframes */
 			v[0] = (Bn[3] - Bp[3]) / dt * 1.3f + ent_v[0];
 			v[1] = (Bn[7] - Bp[7]) / dt * 1.3f + ent_v[1];
-			v[2] = (Bn[11] - Bp[11]) / dt * 1.3f + ent_v[2] - 60.0f;
+			v[2] = (Bn[11] - Bp[11]) / dt * 1.3f + ent_v[2] - 90.0f;
 			ZR_MatQuat (Bp, qp);
 			ZR_MatQuat (Bn, qn);
 			c[0] = -qp[0]; c[1] = -qp[1]; c[2] = -qp[2]; c[3] = qp[3];
