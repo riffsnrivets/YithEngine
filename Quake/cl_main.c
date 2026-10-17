@@ -75,6 +75,7 @@ CL_ClearState
 void CL_ClearState (void)
 {
 	R_Decals_Clear ();	// Zero: decals hold entity pointers into the client state
+	Zero_SkelClearCache ();	// Zero: clear per-entity skeletal pose LOD cache on map change
 	if (!sv.active)
 		Host_ClearMemory ();
 

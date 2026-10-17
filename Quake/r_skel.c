@@ -120,9 +120,12 @@ typedef struct zskel_s
 
 extern vec3_t	lightcolor;
 
-cvar_t	z_skel_fade = {"z_skel_fade", "0.1", CVAR_ARCHIVE};
-cvar_t	z_skel_gpu = {"z_skel_gpu", "1", CVAR_ARCHIVE};
-cvar_t	z_skel_debug = {"z_skel_debug", "0", CVAR_NONE};
+cvar_t	z_skel_fade = {"z_skel_fade", "0.1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_skel_gpu = {"z_skel_gpu", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_skel_debug = {"z_skel_debug", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_skel_animlod = {"z_skel_animlod", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_skel_animlod_dist = {"z_skel_animlod_dist", "600 1400", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_skel_share = {"z_skel_share", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 
 /* ---------------------------------------------------------------- math */
 
@@ -263,7 +266,7 @@ static const char *ZS_Text (const byte *buf, unsigned len, unsigned ofs_text, un
 	return (const char *) buf + ofs_text + ofs;
 }
 
-#define ZS_IN(ofs, size)	((unsigned long long)(ofs) + (unsigned long long)(size) <= len)
+#define ZS_IN(ofs, size)	((unsigned long long)(ofs) + (unsigned long long)(size) <= (unsigned long long)(len))
 
 static void ZS_LoadZSK (qmodel_t *mod, zskel_t *sk, const char *loadname);
 
@@ -533,6 +536,7 @@ void Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len)
 void Mod_SkelFree (qmodel_t *mod)
 {
 	zskel_t *sk = (zskel_t *) mod->skel;
+	Zero_SkelClearCache ();
 	if (!sk || !sk->zm)
 		return;
 	zskel_release (sk->zm, NULL);
@@ -820,6 +824,7 @@ static void ZS_LoadTextures (qmodel_t *mod, zskel_t *sk)
 void Mod_SkelFreeGL (qmodel_t *mod)
 {
 	zskel_t *sk = (zskel_t *) mod->skel;
+	Zero_SkelClearCache ();
 	if (!sk)
 		return;
 	if (sk->vbo) GL_DeleteBuffersFunc (1, &sk->vbo);
@@ -968,6 +973,9 @@ static void ZS_ApplyControllers (const zskel_t *sk, const float ctrl_deg[ZSKEL_M
 	}
 }
 
+static qboolean	zs_mute_events;
+static int	zs_stat_events;
+
 static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 {
 	const zskelanim_t	*a;
@@ -993,10 +1001,14 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 		{
 			if ((ev_time > t0 && ev_time <= t1) || (t0 == 0.0 && ev->frame == 0 && t1 > 0.0))
 			{
-				if (ev->param[0])
-					Con_Printf ("%s %s\n", ev->name, ev->param);
-				else
-					Con_Printf ("%s\n", ev->name);
+				zs_stat_events++;
+				if (!zs_mute_events)
+				{
+					if (ev->param[0])
+						Con_Printf ("%s %s\n", ev->name, ev->param);
+					else
+						Con_Printf ("%s\n", ev->name);
+				}
 			}
 		}
 		else
@@ -1011,10 +1023,14 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 				double occ = c * duration + ev_time;
 				if ((occ > t0 && occ <= t1) || (t0 == 0.0 && c == 0 && ev->frame == 0 && t1 > 0.0))
 				{
-					if (ev->param[0])
-						Con_Printf ("%s %s\n", ev->name, ev->param);
-					else
-						Con_Printf ("%s\n", ev->name);
+					zs_stat_events++;
+					if (!zs_mute_events)
+					{
+						if (ev->param[0])
+							Con_Printf ("%s %s\n", ev->name, ev->param);
+						else
+							Con_Printf ("%s\n", ev->name);
+					}
 				}
 			}
 		}
@@ -1023,7 +1039,7 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 
 /* skinning matrices for the entity's current animation state, with a cross-fade
    from the previous sequence (state kept in the entity, render side only) */
-cvar_t	z_skel_lib = {"z_skel_lib", "1", CVAR_NONE};	/* 1 = poses from zero_skel, 0 = engine evaluator (for A/B checks) */
+cvar_t	z_skel_lib = {"z_skel_lib", "1", CVAR_NONE, 0.0f, NULL, NULL, NULL};	/* 1 = poses from zero_skel, 0 = engine evaluator (for A/B checks) */
 
 /* pose through zero_skel: eval, cross-fade, controllers, matrices. Returns false on any library error */
 static qboolean ZS_LibPose (entity_t *e, zskel_t *sk, double t, float fade, float (*model)[12], float (*skin)[12])
@@ -1055,13 +1071,38 @@ static qboolean ZS_LibPose (entity_t *e, zskel_t *sk, double t, float fade, floa
 	return true;
 }
 
-static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (*skin)[12], qboolean fire_events)
+static void ZS_EvalPoseAtTime (entity_t *e, zskel_t *sk, double t, float fade, float (*model)[12], float (*skin)[12])
 {
 	static float	cur[ZSKEL_MAXBONES * 10], prev[ZSKEL_MAXBONES * 10];
 	float		local[12];
-	double		t, t0;
-	float		fade;
 	int		j;
+
+	if (sk->zm && z_skel_lib.value && ZS_LibPose (e, sk, t, fade, model, skin))
+		return;
+	ZS_EvalAnim (sk, e->z_skel_seq, t, cur);
+	if (e->z_skel_prevseq >= 0 && fade < 1)
+	{
+		ZS_EvalAnim (sk, e->z_skel_prevseq, e->z_skel_prevtime, prev);
+		for (j = 0; j < sk->numjoints; j++)
+			ZS_LerpTRS (prev + j*10, cur + j*10, fade, cur + j*10);
+	}
+	ZS_ApplyControllers (sk, e->z_skel_ctrl, cur);
+	for (j = 0; j < sk->numjoints; j++)
+	{
+		ZS_Matrix (cur + j*10, cur + j*10 + 3, cur + j*10 + 7, local);
+		if (sk->joints[j].parent >= 0)
+			ZS_Mul (model[sk->joints[j].parent], local, model[j]);
+		else
+			memcpy (model[j], local, sizeof (local));
+		if (skin)
+			ZS_Mul (model[j], sk->invbind[j], skin[j]);
+	}
+}
+
+static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (*skin)[12], qboolean fire_events)
+{
+	double	t, t0;
+	float	fade;
 
 	if (e->z_skel_model != e->model)
 	{
@@ -1093,26 +1134,383 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (
 		ZS_FireAnimEvents (sk, e->z_skel_seq, t0, t);
 	}
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1;
-	if (sk->zm && z_skel_lib.value && ZS_LibPose (e, sk, t, fade, model, skin))
+	ZS_EvalPoseAtTime (e, sk, t, fade, model, skin);
+}
+
+/* ---------------------------------------------------------------- crowd optimization: Animation LOD & Shared Poses */
+
+/* Per-entity LOD pose cache: <= 64 bones x 12 floats x 2 per entity, keyed by (entity_t *, qmodel_t *) */
+#define ZSKEL_LODCACHE_SIZE	512	/* power of 2 */
+#define ZSKEL_SHARE_SIZE	128	/* power of 2, per-frame shared pose table */
+
+typedef struct
+{
+	const entity_t	*ent;
+	const qmodel_t	*model;
+	int		last_seq;
+	int		last_frame;
+	qboolean	valid;
+	float		model_mats[ZSKEL_MAXGPUBONES][12];
+	float		skin_mats[ZSKEL_MAXGPUBONES][12];
+} zskel_lodcache_t;
+
+typedef struct
+{
+	int		framecount;
+	const qmodel_t	*model;
+	int		seq;
+	float		ctrl[ZSKEL_MAXCONTROLLERS];
+	double		anim_time;
+	float		model_mats[ZSKEL_MAXGPUBONES][12];
+	float		skin_mats[ZSKEL_MAXGPUBONES][12];
+} zskel_share_t;
+
+static zskel_lodcache_t	zs_lodcache[ZSKEL_LODCACHE_SIZE];
+static zskel_share_t	zs_share_table[ZSKEL_SHARE_SIZE];
+static const qmodel_t	*zs_cache_worldmodel;
+static const entity_t	*zs_cache_entities;
+
+/* Per-frame / benchmark telemetry counters */
+static qboolean	zs_bench_timing;
+static double	zs_stat_pose_sec;
+static int	zs_stat_drawn;
+static int	zs_stat_eval;
+static int	zs_stat_skipped;
+static int	zs_stat_shared;
+
+void Zero_SkelClearCache (void)
+{
+	memset (zs_lodcache, 0, sizeof (zs_lodcache));
+	memset (zs_share_table, 0, sizeof (zs_share_table));
+	zs_cache_worldmodel = cl.worldmodel;
+	zs_cache_entities = cl_entities;
+}
+
+static void ZS_GetAnimLODDists (float *out_near, float *out_far)
+{
+	static char	cached_str[64];
+	static float	cached_near = 600.0f, cached_far = 1400.0f;
+
+	if (strcmp (cached_str, z_skel_animlod_dist.string))
+	{
+		float dn = 600.0f, df = 1400.0f;
+		q_strlcpy (cached_str, z_skel_animlod_dist.string, sizeof (cached_str));
+		if (sscanf (cached_str, "%f %f", &dn, &df) < 2)
+		{
+			dn = 600.0f;
+			df = 1400.0f;
+		}
+		if (dn < 0.0f)
+			dn = 0.0f;
+		if (df < dn)
+			df = dn;
+		cached_near = dn;
+		cached_far = df;
+	}
+	*out_near = cached_near;
+	*out_far = cached_far;
+}
+
+static zskel_lodcache_t *ZS_FindLODCacheSlot (const entity_t *e, const qmodel_t *m)
+{
+	uintptr_t	h = ((uintptr_t) e >> 4) ^ ((uintptr_t) m >> 4) ^ ((uintptr_t) e >> 13);
+	unsigned int	idx, probe;
+	zskel_lodcache_t *stale = NULL;
+
+	h ^= h >> 16;
+	h *= 0x7feb352du;
+	h ^= h >> 15;
+	idx = (unsigned int) h & (ZSKEL_LODCACHE_SIZE - 1);
+
+	for (probe = 0; probe < ZSKEL_LODCACHE_SIZE; probe++)
+	{
+		zskel_lodcache_t *slot = &zs_lodcache[(idx + probe) & (ZSKEL_LODCACHE_SIZE - 1)];
+		if (slot->ent == e)
+		{
+			if (slot->model != m)
+			{
+				slot->model = m;
+				slot->valid = false;
+			}
+			return slot;
+		}
+		if (!slot->ent)
+		{
+			slot->ent = e;
+			slot->model = m;
+			slot->valid = false;
+			return slot;
+		}
+		if (!stale && (r_framecount - slot->last_frame) > 8)
+			stale = slot;
+	}
+	if (stale)
+	{
+		stale->ent = e;
+		stale->model = m;
+		stale->valid = false;
+		return stale;
+	}
+	return NULL;
+}
+
+static qboolean ZS_SameControllers (const zskel_t *sk, const float a[ZSKEL_MAXCONTROLLERS], const float b[ZSKEL_MAXCONTROLLERS])
+{
+	int c;
+	for (c = 0; c < ZSKEL_MAXCONTROLLERS; c++)
+	{
+		if (!sk->controllers[c].active)
+			continue;
+		if (fabsf (a[c] - b[c]) > 0.01f)
+			return false;
+	}
+	return true;
+}
+
+static double ZS_EffectiveAnimTime (const zskel_t *sk, int seq, double t, double *out_loop_dur)
+{
+	const zskelanim_t	*a;
+	double			fps, dur, t_eff;
+
+	*out_loop_dur = 0.0;
+	if (seq < 0 || seq >= sk->numanims)
+		return 0.0;
+	a = &sk->anims[seq];
+	fps = (a->fps > 0.0f) ? (double) a->fps : 10.0;
+	dur = (a->num > 0) ? ((double) a->num / fps) : 0.0;
+	if (dur <= 0.0)
+		return 0.0;
+	if (a->loop)
+	{
+		*out_loop_dur = dur;
+		t_eff = fmod (t, dur);
+		if (t_eff < 0.0)
+			t_eff += dur;
+		return t_eff;
+	}
+	return (t > dur) ? dur : t;
+}
+
+static qboolean ZS_AnimTimeClose (double a, double b, double loop_dur)
+{
+	double diff = fabs (a - b);
+	if (diff < (1.0 / 60.0))
+		return true;
+	if (loop_dur > 0.0 && (loop_dur - diff) < (1.0 / 60.0))
+		return true;
+	return false;
+}
+
+static zskel_share_t *ZS_FindOrInsertShareSlot (const qmodel_t *m, const zskel_t *sk, int seq,
+						const float ctrl[ZSKEL_MAXCONTROLLERS],
+						double t_eff, double loop_dur, qboolean *out_hit)
+{
+	uintptr_t	h = ((uintptr_t) m >> 4) ^ ((uintptr_t)(unsigned int) seq * 2654435761u);
+	unsigned int	idx, probe;
+	int		c;
+
+	for (c = 0; c < ZSKEL_MAXCONTROLLERS; c++)
+		if (sk->controllers[c].active)
+			h ^= (uintptr_t)((int) floorf (ctrl[c] * 10.0f + 0.5f) * (c + 1) * 73856093);
+	h ^= h >> 15;
+	idx = (unsigned int) h & (ZSKEL_SHARE_SIZE - 1);
+
+	*out_hit = false;
+	for (probe = 0; probe < ZSKEL_SHARE_SIZE; probe++)
+	{
+		zskel_share_t *slot = &zs_share_table[(idx + probe) & (ZSKEL_SHARE_SIZE - 1)];
+		if (slot->framecount != r_framecount)
+			return slot;	/* free slot for this frame */
+		if (slot->model == m && slot->seq == seq &&
+		    ZS_SameControllers (sk, slot->ctrl, ctrl) &&
+		    ZS_AnimTimeClose (slot->anim_time, t_eff, loop_dur))
+		{
+			*out_hit = true;
+			return slot;
+		}
+	}
+	return NULL;
+}
+
+static void ZS_DrawEntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (*skin)[12])
+{
+	double			t, t0, t_pose_start = 0.0;
+	float			fade;
+	qboolean		seq_changed = false, fading;
+	size_t			mat_bytes;
+	zskel_lodcache_t	*lod_slot = NULL;
+
+	if (cl.worldmodel != zs_cache_worldmodel || cl_entities != zs_cache_entities)
+		Zero_SkelClearCache ();
+
+	if (zs_bench_timing)
+		t_pose_start = Sys_DoubleTime ();
+
+	/* When both optimizations are disabled, preserve the exact original execution path bit-for-bit */
+	if (!z_skel_animlod.value && !z_skel_share.value)
+	{
+		ZS_EntityPose (e, sk, model, skin, true);
+		zs_stat_eval++;
+		if (zs_bench_timing)
+			zs_stat_pose_sec += Sys_DoubleTime () - t_pose_start;
 		return;
-	ZS_EvalAnim (sk, e->z_skel_seq, t, cur);
-	if (e->z_skel_prevseq >= 0 && fade < 1)
-	{
-		ZS_EvalAnim (sk, e->z_skel_prevseq, e->z_skel_prevtime, prev);
-		for (j = 0; j < sk->numjoints; j++)
-			ZS_LerpTRS (prev + j*10, cur + j*10, fade, cur + j*10);
 	}
-	ZS_ApplyControllers (sk, e->z_skel_ctrl, cur);
-	for (j = 0; j < sk->numjoints; j++)
+
+	/* 1. Advance sequence state and fire animation events EVERY frame (unaffected by LOD/share) */
+	if (e->z_skel_model != e->model)
 	{
-		ZS_Matrix (cur + j*10, cur + j*10 + 3, cur + j*10 + 7, local);
-		if (sk->joints[j].parent >= 0)
-			ZS_Mul (model[sk->joints[j].parent], local, model[j]);
+		e->z_skel_model = e->model;
+		e->z_skel_seq = e->frame;
+		e->z_skel_prevseq = -1;
+		e->z_skel_start = cl.time;
+		e->z_skel_evtime = 0.0;
+		seq_changed = true;
+	}
+	else if (e->frame != e->z_skel_seq)
+	{
+		e->z_skel_prevseq = e->z_skel_seq;
+		e->z_skel_prevtime = cl.time - e->z_skel_start;
+		e->z_skel_seq = e->frame;
+		e->z_skel_start = cl.time;
+		e->z_skel_evtime = 0.0;
+		seq_changed = true;
+	}
+	t = cl.time - e->z_skel_start;
+	if (t < 0.0)
+	{
+		e->z_skel_start = cl.time;
+		e->z_skel_evtime = 0.0;
+		t = 0.0;
+	}
+	if (t > e->z_skel_evtime)
+	{
+		t0 = e->z_skel_evtime;
+		e->z_skel_evtime = t;
+		ZS_FireAnimEvents (sk, e->z_skel_seq, t0, t);
+	}
+
+	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1.0f;
+	fading = (e->z_skel_prevseq >= 0 && fade < 1.0f);
+
+	if (sk->numjoints > ZSKEL_MAXGPUBONES)
+	{
+		ZS_EvalPoseAtTime (e, sk, t, fade, model, skin);
+		zs_stat_eval++;
+		if (zs_bench_timing)
+			zs_stat_pose_sec += Sys_DoubleTime () - t_pose_start;
+		return;
+	}
+
+	mat_bytes = (size_t) sk->numjoints * sizeof (float[12]);
+
+	/* 2. Animation LOD: near = every frame, mid = every 2 frames, far = every 4 frames */
+	if (z_skel_animlod.value)
+	{
+		vec3_t		diff;
+		float		dist_sq, near_d, far_d;
+		int		step = 1;
+		unsigned int	lod_phase;
+
+		lod_slot = ZS_FindLODCacheSlot (e, e->model);
+		ZS_GetAnimLODDists (&near_d, &far_d);
+		VectorSubtract (e->origin, r_refdef.vieworg, diff);
+		dist_sq = DotProduct (diff, diff);
+		if (dist_sq >= far_d * far_d)
+			step = 4;
+		else if (dist_sq >= near_d * near_d)
+			step = 2;
+
+		/* When pose sharing is active, align LOD update frames by sequence so entities
+		   in the same sequence wake up together and can share poses; otherwise stagger by entity */
+		if (z_skel_share.value)
+			lod_phase = (unsigned int) e->z_skel_seq;
 		else
-			memcpy (model[j], local, sizeof (local));
-		if (skin)
-			ZS_Mul (model[j], sk->invbind[j], skin[j]);
+			lod_phase = (unsigned int)((uintptr_t) e >> 6) + (unsigned int) e->z_skel_seq;
+
+		if (step > 1 && !seq_changed && lod_slot && lod_slot->valid &&
+		    lod_slot->last_seq == e->z_skel_seq &&
+		    (r_framecount - lod_slot->last_frame) >= 0 &&
+		    (r_framecount - lod_slot->last_frame) < step * 2)
+		{
+			if (lod_slot->last_frame == r_framecount ||
+			    (((unsigned int) r_framecount + lod_phase) & (unsigned int)(step - 1)) != 0)
+			{
+				memcpy (model, lod_slot->model_mats, mat_bytes);
+				if (skin)
+					memcpy (skin, lod_slot->skin_mats, mat_bytes);
+				zs_stat_skipped++;
+				if (zs_bench_timing)
+					zs_stat_pose_sec += Sys_DoubleTime () - t_pose_start;
+				return;
+			}
+		}
 	}
+
+	/* 3. Shared Poses: reuse pose if same model + seq + controllers + |dt| < 1/60s and not fading */
+	if (z_skel_share.value && !fading && skin)
+	{
+		double		loop_dur = 0.0;
+		double		t_eff = ZS_EffectiveAnimTime (sk, e->z_skel_seq, t, &loop_dur);
+		qboolean	hit = false;
+		zskel_share_t	*sh_slot = ZS_FindOrInsertShareSlot (e->model, sk, e->z_skel_seq,
+								      e->z_skel_ctrl, t_eff, loop_dur, &hit);
+		if (hit && sh_slot)
+		{
+			memcpy (model, sh_slot->model_mats, mat_bytes);
+			memcpy (skin, sh_slot->skin_mats, mat_bytes);
+			if (lod_slot)
+			{
+				memcpy (lod_slot->model_mats, model, mat_bytes);
+				memcpy (lod_slot->skin_mats, skin, mat_bytes);
+				lod_slot->last_seq = e->z_skel_seq;
+				lod_slot->last_frame = r_framecount;
+				lod_slot->valid = true;
+			}
+			zs_stat_shared++;
+			if (zs_bench_timing)
+				zs_stat_pose_sec += Sys_DoubleTime () - t_pose_start;
+			return;
+		}
+
+		/* Evaluate and populate both the per-frame share slot and per-entity LOD slot */
+		ZS_EvalPoseAtTime (e, sk, t, fade, model, skin);
+		zs_stat_eval++;
+		if (sh_slot)
+		{
+			sh_slot->framecount = r_framecount;
+			sh_slot->model = e->model;
+			sh_slot->seq = e->z_skel_seq;
+			memcpy (sh_slot->ctrl, e->z_skel_ctrl, sizeof (sh_slot->ctrl));
+			sh_slot->anim_time = t_eff;
+			memcpy (sh_slot->model_mats, model, mat_bytes);
+			memcpy (sh_slot->skin_mats, skin, mat_bytes);
+		}
+		if (lod_slot)
+		{
+			memcpy (lod_slot->model_mats, model, mat_bytes);
+			memcpy (lod_slot->skin_mats, skin, mat_bytes);
+			lod_slot->last_seq = e->z_skel_seq;
+			lod_slot->last_frame = r_framecount;
+			lod_slot->valid = true;
+		}
+		if (zs_bench_timing)
+			zs_stat_pose_sec += Sys_DoubleTime () - t_pose_start;
+		return;
+	}
+
+	/* 4. Standard evaluation (with LOD cache update if enabled) */
+	ZS_EvalPoseAtTime (e, sk, t, fade, model, skin);
+	zs_stat_eval++;
+	if (lod_slot && skin)
+	{
+		memcpy (lod_slot->model_mats, model, mat_bytes);
+		memcpy (lod_slot->skin_mats, skin, mat_bytes);
+		lod_slot->last_seq = e->z_skel_seq;
+		lod_slot->last_frame = r_framecount;
+		lod_slot->valid = true;
+	}
+	if (zs_bench_timing)
+		zs_stat_pose_sec += Sys_DoubleTime () - t_pose_start;
 }
 
 /* ---------------------------------------------------------------- world-space attachments & hitboxes */
@@ -1472,6 +1870,7 @@ void R_DrawSkelModel (entity_t *e)
 
 	if (!sk || R_CullModelForEntity (e))
 		return;
+	zs_stat_drawn++;
 	/* GPU skinning when possible; CPU skinning on GL without GLSL, for models with
 	   more bones than the driver's uniform budget, or when z_skel_gpu is 0 */
 	cpu = !zs_program || !z_skel_gpu.value || sk->numjoints > zs_maxgpubones;
@@ -1485,7 +1884,7 @@ void R_DrawSkelModel (entity_t *e)
 
 	njoints = q_max (1, sk->numjoints);
 	if (sk->numjoints)
-		ZS_EntityPose (e, sk, zs_modelbuf, zs_bonebuf, true);
+		ZS_DrawEntityPose (e, sk, zs_modelbuf, zs_bonebuf);
 	else
 	{
 		memset (zs_bonebuf[0], 0, sizeof (zs_bonebuf[0]));
@@ -1562,10 +1961,18 @@ void R_DrawSkelModel (entity_t *e)
 		ZS_DrawDebug (e, sk, zs_modelbuf);
 }
 
-/* ---------------------------------------------------------------- preview command */
+/* ---------------------------------------------------------------- preview & crowd benchmark commands */
 
-static entity_t	zs_test_ent;
-static qboolean	zs_test_on;
+#define ZSKEL_MAXBENCH	512
+#define ZSB_MAXFRAMES	1024
+#define ZSB_PASSES	3
+#define ZSB_ROUNDS	4
+
+static entity_t		zs_test_ent;
+static qboolean		zs_test_on;
+static entity_t		zs_bench_ents[ZSKEL_MAXBENCH];
+static int		zs_bench_count;
+static const qmodel_t	*zs_bench_worldmodel;
 
 static void ZS_Test_f (void)
 {
@@ -1619,8 +2026,313 @@ static void ZS_Test_f (void)
 /* called from CL_RelinkEntities after the normal entities are linked */
 void Zero_SkelAddTestEntity (void)
 {
+	int i;
+
+	if (cl.worldmodel != zs_bench_worldmodel)
+	{
+		zs_bench_count = 0;
+		zs_bench_worldmodel = cl.worldmodel;
+	}
 	if (zs_test_on && zs_test_ent.model && cl_numvisedicts < MAX_VISEDICTS)
 		cl_visedicts[cl_numvisedicts++] = &zs_test_ent;
+	for (i = 0; i < zs_bench_count && cl_numvisedicts < MAX_VISEDICTS; i++)
+		if (zs_bench_ents[i].model)
+			cl_visedicts[cl_numvisedicts++] = &zs_bench_ents[i];
+}
+
+static int ZS_CompareDouble (const void *a, const void *b)
+{
+	double x = *(const double *)a, y = *(const double *)b;
+	return (x > y) - (x < y);
+}
+
+/* Places the N crowd entities on a 48-unit grid in front of the camera at yaw_deg,
+   spanning near (< 600), mid (600..1400), and far (1500+ units) LOD bands */
+static void ZS_PositionBenchCrowd (int n, float yaw_deg)
+{
+	vec3_t	angles, fwd, right, up;
+	int	i, cols = 6, total_rows, r0, r1;
+
+	angles[0] = 0.0f;
+	angles[1] = yaw_deg;
+	angles[2] = 0.0f;
+	AngleVectors (angles, fwd, right, up);
+	total_rows = (n + cols - 1) / cols;
+	r0 = q_max (1, total_rows / 3);
+	r1 = q_max (r0 + 1, (total_rows * 2) / 3);
+
+	for (i = 0; i < n; i++)
+	{
+		entity_t	*e = &zs_bench_ents[i];
+		int		col = i % cols;
+		int		row = i / cols;
+		float		right_dist = ((float) col - (cols - 1) * 0.5f) * 48.0f;
+		float		fwd_dist;
+
+		if (row < r0)
+			fwd_dist = 240.0f + (float) row * 48.0f;		/* near (< 600): 240, 288, 336... */
+		else if (row < r1)
+			fwd_dist = 672.0f + (float)(row - r0) * 48.0f;		/* mid (600..1400): 672, 720, 768... */
+		else
+			fwd_dist = 1536.0f + (float)(row - r1) * 48.0f;		/* far (1500+): 1536, 1584, 1632... */
+
+		VectorMA (r_refdef.vieworg, fwd_dist, fwd, e->origin);
+		VectorMA (e->origin, right_dist, right, e->origin);
+		e->origin[2] = r_refdef.vieworg[2] - 22.0f;
+		e->angles[0] = 0.0f;
+		e->angles[1] = yaw_deg + 180.0f;
+		e->angles[2] = 0.0f;
+	}
+}
+
+static void ZS_ResetBenchCrowdAnim (int n, qmodel_t *m, const zskel_t *sk, double base_time)
+{
+	int	i, numanims = q_max (1, sk->numanims);
+
+	for (i = 0; i < n; i++)
+	{
+		entity_t	*e = &zs_bench_ents[i];
+		int		seq = i % numanims;
+		/* Distinct sequence (i % numanims) and 0.17s phase steps; modulo 8 so
+		   neighbors differ while a realistic subset of a 100+ crowd shares poses */
+		double		phase_offset = (double)(i % 8) * 0.17;
+
+		e->model = m;
+		e->frame = seq;
+		e->alpha = ENTALPHA_DEFAULT;
+		e->scale = ENTSCALE_DEFAULT;
+		e->z_skel_model = m;
+		e->z_skel_seq = seq;
+		e->z_skel_prevseq = -1;
+		e->z_skel_start = base_time - phase_offset;
+		e->z_skel_evtime = phase_offset;
+		memset (e->z_skel_ctrl, 0, sizeof (e->z_skel_ctrl));
+	}
+}
+
+typedef struct
+{
+	const char	*name;
+	int		animlod;
+	int		share;
+	double		avg_fps, low1_fps, worst_ms, pose_ms;
+	int		nframes;
+	double		total_sec;
+	double		pose_sec;
+	long		drawnsum;
+	long		evalsum;
+	long		skipsum;
+	long		sharesum;
+	double		times[ZSB_MAXFRAMES];
+} zsbpass_t;
+
+static zsbpass_t	zsb_pass[ZSB_PASSES];
+static int		zsb_base_numvis;
+
+static void ZS_RunBenchChunk (zsbpass_t *pass, int n_ents, qmodel_t *m, const zskel_t *sk,
+			      int count, int round, double base_time, float base_yaw)
+{
+	int	i;
+	double	t0, dt;
+
+	Cvar_SetValueQuick (&z_skel_animlod, (float) pass->animlod);
+	Cvar_SetValueQuick (&z_skel_share, (float) pass->share);
+	Zero_SkelClearCache ();
+	cl.time = base_time + (double)(round * count) * (1.0 / 60.0);
+	ZS_ResetBenchCrowdAnim (n_ents, m, sk, cl.time);
+
+	/* Warm-up frame: populate GL state & initial LOD cache before timing */
+	r_refdef.viewangles[0] = 0.0f;
+	r_refdef.viewangles[1] = base_yaw + (float)(round / (double) ZSB_ROUNDS * 360.0);
+	r_refdef.viewangles[2] = 0.0f;
+	ZS_PositionBenchCrowd (n_ents, r_refdef.viewangles[1]);
+	cl_numvisedicts = zsb_base_numvis;
+	Zero_SkelAddTestEntity ();
+	zs_bench_timing = false;
+	GL_BeginRendering (&glx, &gly, &glwidth, &glheight);
+	R_RenderView ();
+	GL_EndRendering ();
+	glFinish ();
+
+	for (i = 0; i < count; i++)
+	{
+		cl.time = base_time + (double)(round * count + i + 1) * (1.0 / 60.0);
+		r_refdef.viewangles[0] = 0.0f;
+		r_refdef.viewangles[1] = base_yaw + (float)((i + round / (double) ZSB_ROUNDS) / count * 360.0);
+		r_refdef.viewangles[2] = 0.0f;
+		ZS_PositionBenchCrowd (n_ents, r_refdef.viewangles[1]);
+
+		cl_numvisedicts = zsb_base_numvis;
+		Zero_SkelAddTestEntity ();
+
+		zs_stat_pose_sec = 0.0;
+		zs_stat_drawn = 0;
+		zs_stat_eval = 0;
+		zs_stat_skipped = 0;
+		zs_stat_shared = 0;
+		zs_bench_timing = true;
+
+		t0 = Sys_DoubleTime ();
+		GL_BeginRendering (&glx, &gly, &glwidth, &glheight);
+		R_RenderView ();
+		glFinish ();
+		dt = Sys_DoubleTime () - t0;
+
+		zs_bench_timing = false;
+		pass->times[pass->nframes++] = dt;
+		pass->total_sec += dt;
+		pass->pose_sec += zs_stat_pose_sec;
+		pass->drawnsum += zs_stat_drawn;
+		pass->evalsum += zs_stat_eval;
+		pass->skipsum += zs_stat_skipped;
+		pass->sharesum += zs_stat_shared;
+	}
+	GL_EndRendering ();
+}
+
+static void ZS_Bench_f (void)
+{
+	static const char	*names[ZSB_PASSES] = {
+		"1. off (0/0)",
+		"2. anim LOD (1/0)",
+		"3. LOD+share (1/1)"
+	};
+	static const int	lods[ZSB_PASSES] = { 0, 1, 1 };
+	static const int	shares[ZSB_PASSES] = { 0, 0, 1 };
+	const char		*model_name = "models/robot.iqm";
+	qmodel_t		*m = NULL;
+	zskel_t			*sk;
+	int			n_ents = 120, frames = 240, chunk, i, r, k, clean_vis;
+	float			old_animlod, old_share, old_fogcull;
+	double			old_cltime;
+	vec3_t			old_angles;
+	qboolean		old_test_on;
+	zsbpass_t		*p;
+
+	if (Cmd_Argc () >= 2 && !strcmp (Cmd_Argv (1), "off"))
+	{
+		zs_bench_count = 0;
+		zs_mute_events = false;
+		Zero_SkelClearCache ();
+		Con_Printf ("z_skelbench: crowd cleared\n");
+		return;
+	}
+	if (cls.state != ca_connected || !cl.worldmodel)
+	{
+		Con_Printf ("z_skelbench: load a map first\n");
+		return;
+	}
+
+	if (zs_test_on && zs_test_ent.model && zs_test_ent.model->type == mod_skel)
+		model_name = zs_test_ent.model->name;
+
+	if (Cmd_Argc () > 1)
+		n_ents = atoi (Cmd_Argv (1));
+	if (Cmd_Argc () > 2)
+	{
+		const char *arg2 = Cmd_Argv (2);
+		if (arg2[0] >= '0' && arg2[0] <= '9' && !strchr (arg2, '.') && !strchr (arg2, '/'))
+			frames = atoi (arg2);
+		else
+		{
+			model_name = arg2;
+			if (Cmd_Argc () > 3)
+				frames = atoi (Cmd_Argv (3));
+		}
+	}
+
+	n_ents = CLAMP (1, n_ents, ZSKEL_MAXBENCH);
+	frames = CLAMP (ZSB_ROUNDS * 8, frames, ZSB_MAXFRAMES);
+	chunk = frames / ZSB_ROUNDS;
+	frames = chunk * ZSB_ROUNDS;
+
+	m = Mod_ForName (model_name, false);
+	if (!m || m->type != mod_skel || !(sk = (zskel_t *) m->skel))
+	{
+		Con_Printf ("z_skelbench: can't load skeletal model %s\n", model_name);
+		return;
+	}
+
+	/* Strip any previously linked preview/bench entities from cl_visedicts before saving base count */
+	clean_vis = 0;
+	for (i = 0; i < cl_numvisedicts; i++)
+	{
+		entity_t *ve = cl_visedicts[i];
+		if (ve == &zs_test_ent)
+			continue;
+		if (ve >= &zs_bench_ents[0] && ve < &zs_bench_ents[ZSKEL_MAXBENCH])
+			continue;
+		cl_visedicts[clean_vis++] = ve;
+	}
+	cl_numvisedicts = clean_vis;
+	zsb_base_numvis = clean_vis;
+
+	memset (zs_bench_ents, 0, sizeof (zs_bench_ents));
+	zs_bench_count = n_ents;
+	zs_bench_worldmodel = cl.worldmodel;
+
+	old_animlod = z_skel_animlod.value;
+	old_share = z_skel_share.value;
+	old_fogcull = z_fogcull.value;
+	old_cltime = cl.time;
+	old_test_on = zs_test_on;
+	VectorCopy (r_refdef.viewangles, old_angles);
+
+	zs_test_on = false;
+	zs_mute_events = true;
+	Cvar_SetValueQuick (&z_fogcull, 0.0f);	/* keep 1500+ unit LOD tier visible during benchmark */
+
+	memset (zsb_pass, 0, sizeof (zsb_pass));
+	for (i = 0; i < ZSB_PASSES; i++)
+	{
+		zsb_pass[i].name = names[i];
+		zsb_pass[i].animlod = lods[i];
+		zsb_pass[i].share = shares[i];
+	}
+
+	for (r = 0; r < ZSB_ROUNDS; r++)
+		for (k = 0; k < ZSB_PASSES; k++)
+			ZS_RunBenchChunk (&zsb_pass[(k + r) % ZSB_PASSES], n_ents, m, sk,
+					  chunk, r, old_cltime, old_angles[1]);
+
+	for (i = 0; i < ZSB_PASSES; i++)
+	{
+		p = &zsb_pass[i];
+		qsort (p->times, p->nframes, sizeof (double), ZS_CompareDouble);
+		p->avg_fps = (p->total_sec > 0.0) ? (p->nframes / p->total_sec) : 0.0;
+		p->low1_fps = (p->times[(int)(p->nframes * 0.99)] > 0.0) ? (1.0 / p->times[(int)(p->nframes * 0.99)]) : 0.0;
+		p->worst_ms = p->times[p->nframes - 1] * 1000.0;
+		p->pose_ms = (p->pose_sec * 1000.0) / p->nframes;
+	}
+
+	Con_Printf ("\nZero skelbench: %d entities (%s, %d bones, %d tris), %d frames x %d passes (%d rounds)\n",
+		    n_ents, m->name, sk->numjoints, sk->numtris, frames, ZSB_PASSES, ZSB_ROUNDS);
+	Con_Printf ("pass                 avg fps   1%%low  worst ms  pose ms/f   drawn  eval/f  skip(LOD)/f  shared/f\n");
+	for (i = 0; i < ZSB_PASSES; i++)
+	{
+		p = &zsb_pass[i];
+		Con_Printf ("%-19s %8.1f %7.1f %9.2f %10.4f %7.1f %7.1f %12.1f %9.1f\n",
+			    p->name, p->avg_fps, p->low1_fps, p->worst_ms, p->pose_ms,
+			    (double) p->drawnsum / p->nframes,
+			    (double) p->evalsum / p->nframes,
+			    (double) p->skipsum / p->nframes,
+			    (double) p->sharesum / p->nframes);
+	}
+	Con_Printf ("totals (%d frames): pass 3 evaluated %ld poses, skipped %ld (LOD), shared %ld (vs %ld in pass 1)\n",
+		    frames, zsb_pass[2].evalsum, zsb_pass[2].skipsum, zsb_pass[2].sharesum, zsb_pass[0].evalsum);
+
+	/* Restore scene state and leave the crowd in front of the player until 'z_skelbench off' */
+	cl.time = old_cltime;
+	VectorCopy (old_angles, r_refdef.viewangles);
+	zs_test_on = old_test_on;
+	Cvar_SetValueQuick (&z_skel_animlod, old_animlod);
+	Cvar_SetValueQuick (&z_skel_share, old_share);
+	Cvar_SetValueQuick (&z_fogcull, old_fogcull);
+	Zero_SkelClearCache ();
+	ZS_ResetBenchCrowdAnim (n_ents, m, sk, cl.time);
+	ZS_PositionBenchCrowd (n_ents, old_angles[1]);
+	cl_numvisedicts = zsb_base_numvis;
+	Zero_SkelAddTestEntity ();
 }
 
 
@@ -1672,7 +2384,11 @@ void Zero_SkelInit (void)
 	Cvar_RegisterVariable (&z_skel_fade);
 	Cvar_RegisterVariable (&z_skel_gpu);
 	Cvar_RegisterVariable (&z_skel_lib);
-	Cmd_AddCommand ("z_skelcheck", ZS_Check_f);
 	Cvar_RegisterVariable (&z_skel_debug);
+	Cvar_RegisterVariable (&z_skel_animlod);
+	Cvar_RegisterVariable (&z_skel_animlod_dist);
+	Cvar_RegisterVariable (&z_skel_share);
+	Cmd_AddCommand ("z_skelcheck", ZS_Check_f);
 	Cmd_AddCommand ("z_skeltest", ZS_Test_f);
+	Cmd_AddCommand ("z_skelbench", ZS_Bench_f);
 }
