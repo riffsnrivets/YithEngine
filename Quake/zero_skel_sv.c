@@ -166,8 +166,8 @@ qboolean Zero_SkelSvAttachment (edict_t *e, const char *name, float out[3])
 int Zero_SkelSvHitRay (edict_t *e, const float start[3], const float dir[3], const char **part, float point[3])
 {
 	zskel_model_t	*m = ZSV_Pose (e);
-	float		E[12], best_t = 1e30f, best_miss = 1e30f, near_t = 0;
-	int		i, best = -1, near = -1;
+	float		E[12], best_t = 1e30f, best_miss = 1e30f, nbox_t = 0;
+	int		i, best = -1, nbox = -1;
 
 	*part = "";
 	if (!m || !m->num_hitboxes)
@@ -221,15 +221,15 @@ int Zero_SkelSvHitRay (edict_t *e, const float start[3], const float dir[3], con
 			if (t < 0) t = 0;
 			VectorMA (d, t, dir, q);
 			miss = VectorLength (q);
-			if (miss < best_miss) { best_miss = miss; near = i; near_t = t; }
+			if (miss < best_miss) { best_miss = miss; nbox = i; nbox_t = t; }
 		}
 	}
 	if (best < 0)
 	{
-		if (near < 0)
+		if (nbox < 0)
 			return 0;
-		best = near;
-		best_t = near_t;	/* the point of the ray closest to that box */
+		best = nbox;
+		best_t = nbox_t;	/* the point of the ray closest to that box */
 	}
 	VectorMA (start, best_t, dir, point);
 	*part = m->joints[m->hitboxes[best].bone].name;
