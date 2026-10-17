@@ -476,6 +476,8 @@ static int parse_line(zskel_model_t *m, int n, char **t)
             if(found<0) return ZSKEL_NOT_FOUND;
             g->meshes[i-2]=found;
         }
+    } else if(!strcmp(t[0],"ragdoll")) {
+        /* physics shapes: read by the engine (r_skel.c), nothing to evaluate here */
     } else if(!strcmp(t[0],"lod")) {
         if(n!=3 || !integer(t[1],&id) || id<1 || id>2 || !*t[2]) return ZSKEL_SYNTAX;
         if(!copy_string(m->lod[id-1],sizeof(m->lod[0]),t[2])) return ZSKEL_LIMIT;
