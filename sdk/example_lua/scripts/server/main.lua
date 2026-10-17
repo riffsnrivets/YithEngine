@@ -1,10 +1,10 @@
--- Zero Engine SDK example: a score rule written in Lua, running next to the
--- QuakeC game. Spinning tokens are placed around the player start; picking one
--- up gives a point. The rule lives here; the HUD for it in scripts/client/.
--- Shows: precache, map_start, entity think/touch, per-player net values for the
--- client HUD, and save/load of the rule's own state.
+-- Zero Engine SDK: server rules (tokens + skeletal Soldier AI).
+-- Spinning tokens are placed around the player start; picking one up gives a
+-- point. In addition, 2-4 skeletal soldiers (models/soldier.iqm) are placed on
+-- valid floor spots far from info_player_start and out of initial player sight.
 
-local coins = require("coins")
+local coins   = require("coins")
+local soldier = require("soldier")
 
 local game = { classes = {} }
 local score = {}          -- player id -> points
@@ -34,16 +34,30 @@ function game.precache(mapname)
   engine.precache_model("progs/armor.mdl")
   engine.precache_sound("weapons/pkup.wav")
   engine.precache_sound("misc/talk.wav")
+  soldier.precache()
 end
 
 function game.map_start(mapname)
+  soldier.reset()
   local start = engine.find("info_player_start")
   if not start then return end
-  local ring = coins.ring(engine.get(start).origin, 5, 96)
+  local start_ent = engine.get(start)
+  if not start_ent or not start_ent.origin then return end
+
+  -- 1. Token rule around info_player_start
+  local ring = coins.ring(start_ent.origin, 5, 96)
   for _, pos in ipairs(ring) do place(pos) end
   total = #ring
   engine.net_set(0, "tokens_total", total)
-  print(("lua: %d tokens around the start of %s"):format(total, mapname))
+
+  -- 2. Place 2-4 soldiers far from info_player_start and out of initial sight
+  local start_yaw = (start_ent.angles and start_ent.angles.y) or 0
+  local spots = soldier.find_map_spots(start_ent.origin, start_yaw, 4)
+  for _, spot in ipairs(spots) do
+    soldier.spawn(spot, spot.yaw)
+  end
+
+  print(("lua: %d tokens, %d soldiers spawned on %s"):format(total, #spots, mapname))
 end
 
 function game.player_join(player)
@@ -65,23 +79,38 @@ function game.save()
     local s = engine.slot(p)
     if s then slots[s] = n end
   end
-  return { total = total, left = left, slots = slots }
+  return {
+    total    = total,
+    left     = left,
+    slots    = slots,
+    soldiers = soldier.save_state()
+  }
 end
 
 function game.load(data)
+  tokens = {}
   total = data.total or 0
   for _, pos in ipairs(data.left or {}) do place(pos) end
   for s, n in pairs(data.slots or {}) do
     local p = engine.player(s)
     if p then score[p] = n; show(p) end
   end
+  soldier.load_state(data.soldiers)
   engine.net_set(0, "tokens_total", total)
 end
 
--- a class QuakeC does not know: maps can place "lua_token" entities directly
+-- Classes QuakeC does not know: maps can place "lua_token" or "monster_soldier_lua" directly
 game.classes.lua_token = function(id)
   coins.make(id, picked)
   total = total + 1
+end
+
+game.classes.monster_soldier_lua = function(id)
+  soldier.make(id)
+end
+
+game.classes.lua_soldier = function(id)
+  soldier.make(id)
 end
 
 return game

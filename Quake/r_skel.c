@@ -1035,9 +1035,9 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 				if (!zs_mute_events)
 				{
 					if (ev->param[0])
-						Con_Printf ("%s %s\n", ev->name, ev->param);
+						Con_DPrintf ("%s %s\n", ev->name, ev->param);
 					else
-						Con_Printf ("%s\n", ev->name);
+						Con_DPrintf ("%s\n", ev->name);
 				}
 			}
 		}
@@ -1057,9 +1057,9 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 					if (!zs_mute_events)
 					{
 						if (ev->param[0])
-							Con_Printf ("%s %s\n", ev->name, ev->param);
+							Con_DPrintf ("%s %s\n", ev->name, ev->param);
 						else
-							Con_Printf ("%s\n", ev->name);
+							Con_DPrintf ("%s\n", ev->name);
 					}
 				}
 			}
