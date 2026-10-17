@@ -332,6 +332,7 @@ CHANNEL MIXING
 
 static void SND_PaintChannelFrom8 (channel_t *ch, sfxcache_t *sc, int endtime, int paintbufferstart);
 static void SND_PaintChannelFrom16 (channel_t *ch, sfxcache_t *sc, int endtime, int paintbufferstart);
+void S_ZeroDSP_Process (portable_samplepair_t *pb, int count);
 
 void S_PaintChannels (int endtime)
 {
@@ -418,6 +419,9 @@ void S_PaintChannels (int endtime)
 			S_LowpassFilter((int *)paintbuffer,       2, end - paintedtime, &memory_l);
 			S_LowpassFilter(((int *)paintbuffer) + 1, 2, end - paintedtime, &memory_r);
 		}
+
+	// Zero Engine room DSP (comb + allpass reverb & underwater low-pass in single pass)
+		S_ZeroDSP_Process (paintbuffer, end - paintedtime);
 
 	// paint in the music
 		if (s_rawend >= paintedtime)

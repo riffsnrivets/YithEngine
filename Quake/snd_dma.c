@@ -96,6 +96,11 @@ static	cvar_t	snd_show = {"snd_show", "0", CVAR_NONE};
 static	cvar_t	_snd_mixahead = {"_snd_mixahead", "0.1", CVAR_ARCHIVE};
 
 
+void S_ZeroDSP_Init (void);
+void S_ZeroDSP_Reset (void);
+void S_ZeroDSP_UpdateEnv (const vec3_t listener_pos, double frametime);
+void S_ZeroDSP_PrintInfo (void);
+
 static void S_SoundInfo_f (void)
 {
 	if (!sound_started || !shm)
@@ -111,6 +116,7 @@ static void S_SoundInfo_f (void)
 	Con_Printf("%5d submission_chunk\n", shm->submission_chunk);
 	Con_Printf("%5d total_channels\n", total_channels);
 	Con_Printf("%p dma buffer\n", shm->buffer);
+	S_ZeroDSP_PrintInfo ();
 }
 
 
@@ -180,6 +186,7 @@ void S_Init (void)
 	Cvar_RegisterVariable(&sndspeed);
 	Cvar_RegisterVariable(&snd_mixspeed);
 	Cvar_RegisterVariable(&snd_filterquality);
+	S_ZeroDSP_Init ();
 	
 	if (safemode || COM_CheckParm("-nosound"))
 		return;
@@ -573,6 +580,7 @@ void S_ClearBuffer (void)
 		clear = 0;
 
 	memset(shm->buffer, clear, shm->samples * shm->samplebits / 8);
+	S_ZeroDSP_Reset ();
 
 	SNDDMA_Submit ();
 }
@@ -785,6 +793,7 @@ void S_Update (vec3_t origin, vec3_t forward, vec3_t right, vec3_t up)
 
 // update general area ambient sound sources
 	S_UpdateAmbientSounds ();
+	S_ZeroDSP_UpdateEnv (listener_origin, host_frametime);
 
 	combine = NULL;
 
