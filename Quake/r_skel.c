@@ -1907,8 +1907,8 @@ z_ragdoll 0/1, z_ragdoll_max (simultaneous ragdolls, default 6)
 
 cvar_t	z_ragdoll = {"z_ragdoll", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_ragdoll_max = {"z_ragdoll_max", "6", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
-cvar_t	z_ragdoll_tone = {"z_ragdoll_tone", "0.08", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* muscle pull at the hand-off, per substep */
-cvar_t	z_ragdoll_relax = {"z_ragdoll_relax", "0.5", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* seconds for the muscles to let go */
+cvar_t	z_ragdoll_tone = {"z_ragdoll_tone", "0.07", CVAR_NONE, 0.0f, NULL, NULL, NULL};	/* muscle pull at the hand-off, per substep */
+cvar_t	z_ragdoll_relax = {"z_ragdoll_relax", "0.45", CVAR_NONE, 0.0f, NULL, NULL, NULL};	/* seconds for the muscles to let go */
 cvar_t	z_ragdoll_dbg = {"z_ragdoll_dbg", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
 
 #define ZR_MAXINST	8
@@ -1975,7 +1975,7 @@ static void ZR_MatQuat (const float m[12], float q[4])
 }
 
 /* when the death animation hands over: a "ragdoll" event in the sequence, else
-   30% of it (at most 0.6 s) -- the hit and the buckling knees stay animated */
+   27% of it (at most 0.55 s) -- the hit and the buckling knees stay animated */
 static double ZR_HandoffTime (const zskel_t *sk, int seq)
 {
 	const zskelanim_t *a = &sk->anims[seq];
@@ -1983,7 +1983,7 @@ static double ZR_HandoffTime (const zskel_t *sk, int seq)
 	for (i = 0; i < sk->numevents; i++)
 		if (sk->events[i].seq == seq && !strcmp (sk->events[i].name, "ragdoll"))
 			return sk->events[i].frame / (a->fps > 0 ? a->fps : 15);
-	return q_min (0.6, 0.3 * a->num / (a->fps > 0 ? a->fps : 15));
+	return q_min (0.55, 0.27 * a->num / (a->fps > 0 ? a->fps : 15));
 }
 
 static void ZR_Trace (void *user, const float start[3], const float end[3], zphys_hit_t *out)
@@ -2256,9 +2256,9 @@ static zrinst_t *ZR_Create (entity_t *e, zskel_t *sk, float (*model)[12])
 			ZS_Mul (Wp, r->invoff[p], Bp);
 			ZS_Mul (r->world0[b], r->invoff[p], Bn);
 			/* a little more than the animation had: the body is heavier than the keyframes */
-			v[0] = (Bn[3] - Bp[3]) / dt * 1.2f + ent_v[0];
-			v[1] = (Bn[7] - Bp[7]) / dt * 1.2f + ent_v[1];
-			v[2] = (Bn[11] - Bp[11]) / dt * 1.2f + ent_v[2] - 40.0f;
+			v[0] = (Bn[3] - Bp[3]) / dt * 1.3f + ent_v[0];
+			v[1] = (Bn[7] - Bp[7]) / dt * 1.3f + ent_v[1];
+			v[2] = (Bn[11] - Bp[11]) / dt * 1.3f + ent_v[2] - 60.0f;
 			ZR_MatQuat (Bp, qp);
 			ZR_MatQuat (Bn, qn);
 			c[0] = -qp[0]; c[1] = -qp[1]; c[2] = -qp[2]; c[3] = qp[3];
