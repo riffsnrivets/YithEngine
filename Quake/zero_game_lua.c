@@ -1,0 +1,1019 @@
+/*
+Zero Engine -- Lua 5.4 server game context (GPL v2 or later; Lua itself is MIT)
+
+SDK step 3. The QuakeC game keeps running; a sandboxed Lua context sits next to
+it and owns the entities it spawns (or claims from the map). Every entity has
+exactly one owner: events for Lua-owned entities go to Lua, all others to QC.
+
+Scripts: <game>/scripts/server/main.lua (+ require("name") for
+scripts/server/name.lua). Only text chunks, no bytecode. No io, os, debug,
+package, load, dofile; print goes to the console; math.random uses the
+engine's recordable game stream, so z_svtrace stays deterministic.
+
+Limits (design: stop, never continue silently on the authoritative server):
+  z_lua_quota    instructions per server frame (default 100000)
+  z_lua_mem      MiB per context (default 8)
+A script error or a broken limit stops the Lua context and ends the map with
+an error message.
+
+Script interface (all ids are integers; vectors are {x, y, z}):
+  game.map_start(mapname)        after QC spawned the map; precache allowed here
+  game.tick(time, dt)            every server frame, after QC StartFrame
+  game.player_join(player)       after QC PutClientInServer
+  game.player_leave(player)
+  game.map_end()
+  game.classes[classname](id)    claim map entities QC has no spawn function for
+
+  engine.log(...)                     engine.time()
+  engine.random()                     engine.players() -> {ids}
+  engine.precache_model(name)         engine.precache_sound(name)
+  engine.spawn(classname) -> id       engine.remove(id)
+  engine.get(id) -> table             engine.set(id, table)       (owned only)
+  engine.setmodel(id, name)           engine.setsize(id, mins, maxs)
+  engine.think(id, delay, fn)         engine.on(id, "touch"|"blocked", fn)
+  engine.sound(id, chan, name, vol, attn)
+  engine.centerprint(player, text)
+  engine.trace(start, end, ignore) -> {fraction, endpos, normal, ent}
+  engine.find(classname [, after]) -> id or nil
+  engine.owned(id) -> bool
+*/
+
+#include "quakedef.h"
+#include "zero.h"
+#include "zero_gameapi.h"
+#include "lua54/lua.h"
+#include "lua54/lauxlib.h"
+#include "lua54/lualib.h"
+
+static cvar_t	z_lua_quota = {"z_lua_quota", "100000", CVAR_NONE};
+static cvar_t	z_lua_mem = {"z_lua_mem", "8", CVAR_NONE};
+
+static const zengineapi_t	*zl_api;	/* EngineAPI handed over in the query */
+static zgameapi_t		zl_qc;		/* the QuakeC backend underneath */
+static zctx_t			*zl_ctx;
+
+typedef struct
+{
+	lua_State	*L;
+	size_t		mem, mem_peak, mem_limit;
+	int		ticks;			/* count-hook calls this frame (1 per ZL_HOOKSTEP instructions) */
+	int		tick_limit;
+	char		stop_reason[96];	/* set when a limit broke */
+	double		callback_ms, callback_ms_peak;
+	int		calls;
+} zlctx_t;
+
+#define ZL_HOOKSTEP	1000
+
+static zlctx_t	zl;			/* the server context */
+static zentity_t zl_owned[MAX_EDICTS];	/* id this slot had when Lua took it */
+static int	zl_handlers_ref = LUA_NOREF;	/* registry: ents[id] = {think=, touch=, blocked=} */
+static int	zl_game_ref = LUA_NOREF;	/* registry: the game table */
+
+/* ------------------------------------------------------------ limits */
+
+static void *ZL_Alloc (void *ud, void *ptr, size_t osize, size_t nsize)
+{
+	zlctx_t *c = (zlctx_t *) ud;
+	size_t old = ptr ? osize : 0;
+	if (nsize == 0)
+	{
+		free (ptr);
+		c->mem -= old;
+		return NULL;
+	}
+	if (nsize > old && c->mem + (nsize - old) > c->mem_limit)
+	{
+		if (!c->stop_reason[0])
+			q_snprintf (c->stop_reason, sizeof (c->stop_reason), "memory limit %u KiB", (unsigned) (c->mem_limit >> 10));
+		return NULL;	/* Lua raises a memory error */
+	}
+	ptr = realloc (ptr, nsize);
+	if (ptr)
+	{
+		c->mem = c->mem - old + nsize;
+		if (c->mem > c->mem_peak)
+			c->mem_peak = c->mem;
+	}
+	return ptr;
+}
+
+static zlctx_t *ZL_Ctx (lua_State *L)
+{
+	void *ud;
+	lua_getallocf (L, &ud);
+	return (zlctx_t *) ud;
+}
+
+static void ZL_Hook (lua_State *L, lua_Debug *ar)
+{
+	zlctx_t *c = ZL_Ctx (L);
+	(void) ar;
+	if (++c->ticks > c->tick_limit)
+	{
+		/* a caught error does not refill the budget: every further step fails too */
+		if (!c->stop_reason[0])
+			q_snprintf (c->stop_reason, sizeof (c->stop_reason), "instruction quota %d exceeded", c->tick_limit * ZL_HOOKSTEP);
+		luaL_error (L, "instruction quota exceeded");
+	}
+}
+
+void ZeroLua_ResetQuota (void)
+{
+	zl.ticks = 0;
+	zl.tick_limit = (int) q_max (1.0f, z_lua_quota.value / ZL_HOOKSTEP);
+}
+
+/* ------------------------------------------------------------ helpers */
+
+static int ZL_Owned (zentity_t id)
+{
+	uint32_t n = (uint32_t) id;
+	return n && n <= MAX_EDICTS && zl_owned[n - 1] == id && Zero_EntFromId (id);
+}
+
+static zentity_t ZL_CheckId (lua_State *L, int idx)
+{
+	return (zentity_t) luaL_checkinteger (L, idx);
+}
+
+static zentity_t ZL_CheckOwned (lua_State *L, int idx)
+{
+	zentity_t id = ZL_CheckId (L, idx);
+	if (!ZL_Owned (id))
+		luaL_error (L, "entity %I is not owned by this script (QuakeC owns it, or it was removed)", (lua_Integer) id);
+	return id;
+}
+
+static void ZL_CheckResult (lua_State *L, zresult_t r, const char *what)
+{
+	static const char *names[] = {"ok", "invalid", "denied", "limit", "unsupported"};
+	if (r != ZR_OK)
+		luaL_error (L, "%s: %s", what, (unsigned) r < 5 ? names[r] : "?");
+}
+
+static void ZL_PushVec (lua_State *L, const float *v)
+{
+	lua_createtable (L, 0, 3);
+	lua_pushnumber (L, v[0]); lua_setfield (L, -2, "x");
+	lua_pushnumber (L, v[1]); lua_setfield (L, -2, "y");
+	lua_pushnumber (L, v[2]); lua_setfield (L, -2, "z");
+}
+
+static void ZL_CheckVec (lua_State *L, int idx, float *out)
+{
+	static const char *k[3] = {"x", "y", "z"};
+	int i;
+	idx = lua_absindex (L, idx);
+	luaL_checktype (L, idx, LUA_TTABLE);
+	for (i = 0; i < 3; i++)
+	{
+		if (lua_getfield (L, idx, k[i]) == LUA_TNIL)
+		{
+			lua_pop (L, 1);
+			lua_geti (L, idx, i + 1);
+		}
+		out[i] = (float) luaL_checknumber (L, -1);
+		lua_pop (L, 1);
+	}
+}
+
+/* ------------------------------------------------------------ engine.* */
+
+static int L_log (lua_State *L)
+{
+	int i, n = lua_gettop (L);
+	luaL_Buffer b;
+	luaL_buffinit (L, &b);
+	for (i = 1; i <= n; i++)
+	{
+		if (i > 1)
+			luaL_addchar (&b, ' ');
+		luaL_tolstring (L, i, NULL);
+		luaL_addvalue (&b);
+	}
+	luaL_addchar (&b, '\n');
+	luaL_pushresult (&b);
+	zl_api->Log (zl_ctx, 0, lua_tostring (L, -1));
+	return 0;
+}
+
+static int L_time (lua_State *L)
+{
+	double t;
+	zl_api->Time (zl_ctx, &t);
+	lua_pushnumber (L, t);
+	return 1;
+}
+
+static int L_random (lua_State *L)
+{
+	lua_pushnumber (L, Zero_GameRandom ());
+	return 1;
+}
+
+/* math.random replacement on the same stream: random(), random(m), random(m, n) */
+static int L_mathrandom (lua_State *L)
+{
+	lua_Integer lo, hi;
+	double r = Zero_GameRandom ();
+	if (r >= 1.0)
+		r = 0.999999;
+	switch (lua_gettop (L))
+	{
+	case 0:
+		lua_pushnumber (L, r);
+		return 1;
+	case 1:
+		lo = 1;
+		hi = luaL_checkinteger (L, 1);
+		break;
+	default:
+		lo = luaL_checkinteger (L, 1);
+		hi = luaL_checkinteger (L, 2);
+		break;
+	}
+	luaL_argcheck (L, lo <= hi, 1, "interval is empty");
+	lua_pushinteger (L, lo + (lua_Integer) (r * (double) (hi - lo + 1)));
+	return 1;
+}
+
+static int L_players (lua_State *L)
+{
+	zentity_t	ids[MAX_SCOREBOARD];
+	uint32_t	n, i;
+	zl_api->ListPlayers (zl_ctx, ids, MAX_SCOREBOARD, &n);
+	lua_createtable (L, (int) n, 0);
+	for (i = 0; i < n && i < MAX_SCOREBOARD; i++)
+	{
+		lua_pushinteger (L, (lua_Integer) ids[i]);
+		lua_rawseti (L, -2, i + 1);
+	}
+	return 1;
+}
+
+static int L_precache_model (lua_State *L)
+{
+	ZL_CheckResult (L, zl_api->Precache (zl_ctx, ZPRE_MODEL, luaL_checkstring (L, 1)), "precache_model (only in map_start or class spawn)");
+	return 0;
+}
+
+static int L_precache_sound (lua_State *L)
+{
+	ZL_CheckResult (L, zl_api->Precache (zl_ctx, ZPRE_SOUND, luaL_checkstring (L, 1)), "precache_sound (only in map_start or class spawn)");
+	return 0;
+}
+
+static void ZL_Own (zentity_t id)
+{
+	zl_owned[(uint32_t) id - 1] = id;
+}
+
+static int L_spawn (lua_State *L)
+{
+	zentity_t id;
+	const char *cls = luaL_checkstring (L, 1);
+	ZL_CheckResult (L, zl_api->Spawn (zl_ctx, &id), "spawn");
+	ZL_Own (id);
+	ZL_CheckResult (L, zl_api->WriteString (zl_ctx, id, ZSTR_CLASSNAME, cls), "spawn classname");
+	lua_pushinteger (L, (lua_Integer) id);
+	return 1;
+}
+
+static void ZL_ClearHandlers (lua_State *L, zentity_t id)
+{
+	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_handlers_ref);
+	lua_pushnil (L);
+	lua_rawseti (L, -2, (lua_Integer) id);
+	lua_pop (L, 1);
+}
+
+static int L_remove (lua_State *L)
+{
+	zentity_t id = ZL_CheckOwned (L, 1);
+	ZL_ClearHandlers (L, id);
+	ZL_CheckResult (L, zl_api->Destroy (zl_ctx, id), "remove");
+	zl_owned[(uint32_t) id - 1] = 0;
+	return 0;
+}
+
+static int L_owned (lua_State *L)
+{
+	lua_pushboolean (L, ZL_Owned ((zentity_t) luaL_checkinteger (L, 1)));
+	return 1;
+}
+
+static int L_get (lua_State *L)
+{
+	zentity_t	id = ZL_CheckId (L, 1);
+	zentitystate_t	st;
+	char		buf[256];
+	static const char *strnames[ZSTR_NUM] = {"classname", "targetname", "target", "model", "netname", "message"};
+	int		i;
+
+	if (zl_api->ReadEntity (zl_ctx, id, &st) != ZR_OK)
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	lua_createtable (L, 0, 20);
+	lua_pushinteger (L, (lua_Integer) id); lua_setfield (L, -2, "id");
+	ZL_PushVec (L, st.origin); lua_setfield (L, -2, "origin");
+	ZL_PushVec (L, st.angles); lua_setfield (L, -2, "angles");
+	ZL_PushVec (L, st.velocity); lua_setfield (L, -2, "velocity");
+	ZL_PushVec (L, st.mins); lua_setfield (L, -2, "mins");
+	ZL_PushVec (L, st.maxs); lua_setfield (L, -2, "maxs");
+	lua_pushnumber (L, st.health); lua_setfield (L, -2, "health");
+	lua_pushnumber (L, st.frame); lua_setfield (L, -2, "frame");
+	lua_pushnumber (L, st.skin); lua_setfield (L, -2, "skin");
+	lua_pushnumber (L, st.effects); lua_setfield (L, -2, "effects");
+	lua_pushinteger (L, st.solid); lua_setfield (L, -2, "solid");
+	lua_pushinteger (L, st.movetype); lua_setfield (L, -2, "movetype");
+	lua_pushinteger (L, st.flags); lua_setfield (L, -2, "flags");
+	for (i = 0; i < ZSTR_NUM; i++)
+		if (zl_api->ReadString (zl_ctx, id, i, buf, sizeof (buf)) != ZR_INVALID)
+		{
+			lua_pushstring (L, buf);
+			lua_setfield (L, -2, strnames[i]);
+		}
+	return 1;
+}
+
+static int ZL_OptNum (lua_State *L, int t, const char *k, float *out)
+{
+	int set = 0;
+	if (lua_getfield (L, t, k) != LUA_TNIL)
+	{
+		*out = (float) luaL_checknumber (L, -1);
+		set = 1;
+	}
+	lua_pop (L, 1);
+	return set;
+}
+
+static void ZL_OptVec (lua_State *L, int t, const char *k, float *out)
+{
+	if (lua_getfield (L, t, k) != LUA_TNIL)
+		ZL_CheckVec (L, -1, out);
+	lua_pop (L, 1);
+}
+
+static int L_set (lua_State *L)
+{
+	zentity_t	id = ZL_CheckOwned (L, 1);
+	zentitystate_t	st;
+	float		f;
+	luaL_checktype (L, 2, LUA_TTABLE);
+	ZL_CheckResult (L, zl_api->ReadEntity (zl_ctx, id, &st), "set");
+	ZL_OptVec (L, 2, "origin", st.origin);
+	ZL_OptVec (L, 2, "angles", st.angles);
+	ZL_OptVec (L, 2, "velocity", st.velocity);
+	ZL_OptNum (L, 2, "health", &st.health);
+	ZL_OptNum (L, 2, "frame", &st.frame);
+	ZL_OptNum (L, 2, "skin", &st.skin);
+	ZL_OptNum (L, 2, "effects", &st.effects);
+	if (ZL_OptNum (L, 2, "solid", &f)) st.solid = (int32_t) f;
+	if (ZL_OptNum (L, 2, "movetype", &f)) st.movetype = (int32_t) f;
+	if (ZL_OptNum (L, 2, "flags", &f)) st.flags = (int32_t) f;
+	ZL_CheckResult (L, zl_api->WriteEntity (zl_ctx, id, &st), "set");
+	if (lua_getfield (L, 2, "targetname") == LUA_TSTRING)
+		ZL_CheckResult (L, zl_api->WriteString (zl_ctx, id, ZSTR_TARGETNAME, lua_tostring (L, -1)), "set targetname");
+	lua_pop (L, 1);
+	if (lua_getfield (L, 2, "target") == LUA_TSTRING)
+		ZL_CheckResult (L, zl_api->WriteString (zl_ctx, id, ZSTR_TARGET, lua_tostring (L, -1)), "set target");
+	lua_pop (L, 1);
+	return 0;
+}
+
+static int L_setmodel (lua_State *L)
+{
+	zentity_t id = ZL_CheckOwned (L, 1);
+	ZL_CheckResult (L, zl_api->SetModel (zl_ctx, id, luaL_checkstring (L, 2)), "setmodel (precached?)");
+	return 0;
+}
+
+static int L_setsize (lua_State *L)
+{
+	zentity_t id = ZL_CheckOwned (L, 1);
+	float mins[3], maxs[3];
+	ZL_CheckVec (L, 2, mins);
+	ZL_CheckVec (L, 3, maxs);
+	ZL_CheckResult (L, zl_api->SetSize (zl_ctx, id, mins, maxs), "setsize");
+	return 0;
+}
+
+static void ZL_SetHandler (lua_State *L, zentity_t id, const char *kind, int fnidx)
+{
+	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_handlers_ref);
+	if (lua_rawgeti (L, -1, (lua_Integer) id) != LUA_TTABLE)
+	{
+		lua_pop (L, 1);
+		lua_newtable (L);
+		lua_pushvalue (L, -1);
+		lua_rawseti (L, -3, (lua_Integer) id);
+	}
+	lua_pushvalue (L, fnidx);
+	lua_setfield (L, -2, kind);
+	lua_pop (L, 2);
+}
+
+static int ZL_HasHandler (lua_State *L, zentity_t id, const char *kind)
+{
+	int has = 0;
+	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_handlers_ref);
+	if (lua_rawgeti (L, -1, (lua_Integer) id) == LUA_TTABLE)
+	{
+		has = lua_getfield (L, -1, kind) == LUA_TFUNCTION;
+		lua_pop (L, 1);
+	}
+	lua_pop (L, 2);
+	return has;
+}
+
+static int L_think (lua_State *L)
+{
+	zentity_t	id = ZL_CheckOwned (L, 1);
+	double		delay = luaL_checknumber (L, 2), now;
+	luaL_checktype (L, 3, LUA_TFUNCTION);
+	zl_api->Time (zl_ctx, &now);
+	ZL_SetHandler (L, id, "think", 3);
+	ZL_CheckResult (L, zl_api->Schedule (zl_ctx, id, now + (delay > 0.001 ? delay : 0.001)), "think");
+	return 0;
+}
+
+static int L_on (lua_State *L)
+{
+	zentity_t	id = ZL_CheckOwned (L, 1);
+	const char	*kind = luaL_checkstring (L, 2);
+	uint32_t	flags;
+	if (strcmp (kind, "touch") && strcmp (kind, "blocked"))
+		luaL_argerror (L, 2, "\"touch\" or \"blocked\"");
+	if (!lua_isnil (L, 3))
+		luaL_checktype (L, 3, LUA_TFUNCTION);
+	ZL_SetHandler (L, id, kind, 3);
+	flags = (ZL_HasHandler (L, id, "touch") ? ZH_TOUCH : 0) | (ZL_HasHandler (L, id, "blocked") ? ZH_BLOCKED : 0);
+	ZL_CheckResult (L, zl_api->SetHandlers (zl_ctx, id, flags), "on");
+	return 0;
+}
+
+static int L_sound (lua_State *L)
+{
+	zentity_t id = ZL_CheckId (L, 1);
+	ZL_CheckResult (L, zl_api->Sound (zl_ctx, id, (int32_t) luaL_optinteger (L, 2, 0), luaL_checkstring (L, 3),
+		(float) luaL_optnumber (L, 4, 1.0), (float) luaL_optnumber (L, 5, 1.0)), "sound (precached?)");
+	return 0;
+}
+
+static int L_centerprint (lua_State *L)
+{
+	ZL_CheckResult (L, zl_api->CenterPrint (zl_ctx, ZL_CheckId (L, 1), luaL_checkstring (L, 2)), "centerprint");
+	return 0;
+}
+
+static int L_trace (lua_State *L)
+{
+	ztracequery_t	q;
+	zhit_t		hit;
+	memset (&q, 0, sizeof (q));
+	ZL_CheckVec (L, 1, q.start);
+	ZL_CheckVec (L, 2, q.end);
+	q.ignore = (zentity_t) luaL_optinteger (L, 3, 0);
+	q.type = (int32_t) luaL_optinteger (L, 4, 0);
+	ZL_CheckResult (L, zl_api->Trace (zl_ctx, &q, &hit), "trace");
+	lua_createtable (L, 0, 5);
+	lua_pushnumber (L, hit.fraction); lua_setfield (L, -2, "fraction");
+	ZL_PushVec (L, hit.endpos); lua_setfield (L, -2, "endpos");
+	ZL_PushVec (L, hit.normal); lua_setfield (L, -2, "normal");
+	lua_pushboolean (L, hit.startsolid); lua_setfield (L, -2, "startsolid");
+	if (hit.ent) { lua_pushinteger (L, (lua_Integer) hit.ent); lua_setfield (L, -2, "ent"); }
+	return 1;
+}
+
+static int L_find (lua_State *L)
+{
+	zentity_t out;
+	ZL_CheckResult (L, zl_api->Find (zl_ctx, ZSTR_CLASSNAME, luaL_checkstring (L, 1), (zentity_t) luaL_optinteger (L, 2, 0), &out), "find");
+	if (out)
+		lua_pushinteger (L, (lua_Integer) out);
+	else
+		lua_pushnil (L);
+	return 1;
+}
+
+static const luaL_Reg zl_engine_funcs[] =
+{
+	{"log", L_log}, {"time", L_time}, {"random", L_random}, {"players", L_players},
+	{"precache_model", L_precache_model}, {"precache_sound", L_precache_sound},
+	{"spawn", L_spawn}, {"remove", L_remove}, {"owned", L_owned},
+	{"get", L_get}, {"set", L_set}, {"setmodel", L_setmodel}, {"setsize", L_setsize},
+	{"think", L_think}, {"on", L_on}, {"sound", L_sound}, {"centerprint", L_centerprint},
+	{"trace", L_trace}, {"find", L_find},
+	{NULL, NULL}
+};
+
+/* ------------------------------------------------------------ sandbox */
+
+static int ZL_LoadScript (lua_State *L, const char *path)
+{
+	byte		*buf;
+	unsigned int	pathid;
+	int		r;
+	buf = COM_LoadMallocFile (path, &pathid);
+	if (!buf)
+		return luaL_error (L, "script not found: %s", path);
+	r = luaL_loadbufferx (L, (const char *) buf, com_filesize, va ("@%s", path), "t");	/* text only: no bytecode */
+	free (buf);
+	if (r != LUA_OK)
+		return lua_error (L);
+	return 1;
+}
+
+static int L_loadscript (lua_State *L)
+{
+	return ZL_LoadScript (L, luaL_checkstring (L, 1));
+}
+
+/* require("name"): only scripts/server/<name>.lua, name = [a-z0-9_] */
+static int L_require (lua_State *L)
+{
+	const char	*name = luaL_checkstring (L, 1);
+	const char	*p;
+	for (p = name; *p; p++)
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_'))
+			return luaL_error (L, "require: bad module name '%s' (use a-z, 0-9, _)", name);
+	if (!*name || strlen (name) > 32)
+		return luaL_error (L, "require: bad module name");
+	lua_getfield (L, LUA_REGISTRYINDEX, "zl_modules");
+	if (lua_getfield (L, -1, name) != LUA_TNIL)
+		return 1;
+	lua_pop (L, 1);
+	ZL_LoadScript (L, va ("scripts/server/%s.lua", name));
+	lua_call (L, 0, 1);
+	if (lua_isnil (L, -1))
+	{
+		lua_pop (L, 1);
+		lua_pushboolean (L, 1);
+	}
+	lua_pushvalue (L, -1);
+	lua_setfield (L, -3, name);
+	return 1;
+}
+
+static void ZL_OpenSandbox (lua_State *L)
+{
+	static const char *base_removed[] = {"dofile", "loadfile", "load", "collectgarbage", NULL};
+	int i;
+
+	luaL_requiref (L, LUA_GNAME, luaopen_base, 1); lua_pop (L, 1);
+	luaL_requiref (L, LUA_COLIBNAME, luaopen_coroutine, 1); lua_pop (L, 1);
+	luaL_requiref (L, LUA_TABLIBNAME, luaopen_table, 1); lua_pop (L, 1);
+	luaL_requiref (L, LUA_STRLIBNAME, luaopen_string, 1); lua_pop (L, 1);
+	luaL_requiref (L, LUA_MATHLIBNAME, luaopen_math, 1); lua_pop (L, 1);
+	luaL_requiref (L, LUA_UTF8LIBNAME, luaopen_utf8, 1); lua_pop (L, 1);
+
+	for (i = 0; base_removed[i]; i++)
+	{
+		lua_pushnil (L);
+		lua_setglobal (L, base_removed[i]);
+	}
+	lua_getglobal (L, "string");
+	lua_pushnil (L);
+	lua_setfield (L, -2, "dump");	/* no bytecode out either */
+	lua_pop (L, 1);
+	lua_getglobal (L, "math");
+	lua_pushcfunction (L, L_mathrandom);
+	lua_setfield (L, -2, "random");
+	lua_pushnil (L);
+	lua_setfield (L, -2, "randomseed");	/* the engine owns the seed */
+	lua_pop (L, 1);
+
+	lua_pushcfunction (L, L_log);
+	lua_setglobal (L, "print");
+	lua_pushcfunction (L, L_require);
+	lua_setglobal (L, "require");
+	lua_newtable (L);
+	lua_setfield (L, LUA_REGISTRYINDEX, "zl_modules");
+
+	luaL_newlib (L, zl_engine_funcs);
+	lua_pushinteger (L, SOLID_NOT); lua_setfield (L, -2, "SOLID_NOT");
+	lua_pushinteger (L, SOLID_TRIGGER); lua_setfield (L, -2, "SOLID_TRIGGER");
+	lua_pushinteger (L, SOLID_BBOX); lua_setfield (L, -2, "SOLID_BBOX");
+	lua_pushinteger (L, SOLID_BSP); lua_setfield (L, -2, "SOLID_BSP");
+	lua_pushinteger (L, MOVETYPE_NONE); lua_setfield (L, -2, "MOVETYPE_NONE");
+	lua_pushinteger (L, MOVETYPE_PUSH); lua_setfield (L, -2, "MOVETYPE_PUSH");
+	lua_pushinteger (L, MOVETYPE_TOSS); lua_setfield (L, -2, "MOVETYPE_TOSS");
+	lua_pushinteger (L, MOVETYPE_FLY); lua_setfield (L, -2, "MOVETYPE_FLY");
+	lua_pushinteger (L, MOVETYPE_NOCLIP); lua_setfield (L, -2, "MOVETYPE_NOCLIP");
+	lua_pushinteger (L, EF_DIMLIGHT); lua_setfield (L, -2, "EF_DIMLIGHT");
+	lua_pushinteger (L, EF_BRIGHTLIGHT); lua_setfield (L, -2, "EF_BRIGHTLIGHT");
+	lua_setglobal (L, "engine");
+}
+
+static lua_State *ZL_NewState (zlctx_t *c, size_t mem_limit)
+{
+	lua_State *L;
+	c->mem = c->mem_peak = 0;
+	c->mem_limit = mem_limit;
+	c->stop_reason[0] = 0;
+	c->ticks = 0;
+	c->tick_limit = (int) q_max (1.0f, z_lua_quota.value / ZL_HOOKSTEP);
+	L = lua_newstate (ZL_Alloc, c);
+	if (!L)
+		return NULL;
+	lua_sethook (L, ZL_Hook, LUA_MASKCOUNT, ZL_HOOKSTEP);
+	lua_gc (L, LUA_GCGEN, 0, 0);
+	ZL_OpenSandbox (L);
+	return L;
+}
+
+/* ------------------------------------------------------------ calling scripts */
+
+static int ZL_Traceback (lua_State *L)
+{
+	const char *msg = lua_tostring (L, 1);
+	luaL_traceback (L, L, msg ? msg : "(error object is not a string)", 1);
+	return 1;
+}
+
+static void ZL_Stop (const char *why)
+{
+	char msg[512];
+	q_strlcpy (msg, why, sizeof (msg));
+	if (zl.L)
+	{
+		lua_close (zl.L);
+		zl.L = NULL;
+	}
+	memset (zl_owned, 0, sizeof (zl_owned));
+	/* the authoritative game must not run on with half its rules missing */
+	Host_Error ("Lua server game stopped: %s", msg);
+}
+
+/* call with the function and nargs arguments on the stack */
+static qboolean ZL_PCall (int nargs, int nresults)
+{
+	lua_State	*L = zl.L;
+	int		base = lua_gettop (L) - nargs, r;
+	double		t0 = Sys_DoubleTime (), ms;
+
+	lua_pushcfunction (L, ZL_Traceback);
+	lua_insert (L, base);
+	r = lua_pcall (L, nargs, nresults, base);
+	lua_remove (L, base);
+	ms = (Sys_DoubleTime () - t0) * 1000.0;
+	zl.callback_ms += ms;
+	if (ms > zl.callback_ms_peak)
+		zl.callback_ms_peak = ms;
+	zl.calls++;
+	if (r != LUA_OK || zl.stop_reason[0])
+	{
+		char why[512];
+		if (zl.stop_reason[0])
+			q_snprintf (why, sizeof (why), "%s", zl.stop_reason);
+		else
+			q_snprintf (why, sizeof (why), "%s", lua_tostring (L, -1) ? lua_tostring (L, -1) : "error");
+		Con_Printf ("%s\n", lua_tostring (L, -1) ? lua_tostring (L, -1) : why);
+		ZL_Stop (why);
+		return false;
+	}
+	return true;
+}
+
+/* push game[name] (or game.classes[name] when classes) if it is a function */
+static qboolean ZL_GetHook (const char *table, const char *name)
+{
+	lua_State *L = zl.L;
+	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_game_ref);
+	if (!lua_istable (L, -1))
+	{
+		lua_pop (L, 1);
+		return false;
+	}
+	if (table)
+	{
+		if (lua_getfield (L, -1, table) != LUA_TTABLE)
+		{
+			lua_pop (L, 2);
+			return false;
+		}
+		lua_remove (L, -2);
+	}
+	if (lua_getfield (L, -1, name) != LUA_TFUNCTION)
+	{
+		lua_pop (L, 2);
+		return false;
+	}
+	lua_remove (L, -2);
+	return true;
+}
+
+static void ZL_CallHook (const char *name, zentity_t ent, qboolean with_ent)
+{
+	if (!zl.L || !ZL_GetHook (NULL, name))
+		return;
+	if (with_ent)
+		lua_pushinteger (zl.L, (lua_Integer) ent);
+	ZL_PCall (with_ent ? 1 : 0, 0);
+}
+
+static void ZL_EntityEvent (const char *kind, zentity_t ent, zentity_t other)
+{
+	lua_State *L = zl.L;
+	if (!L)
+		return;
+	lua_rawgeti (L, LUA_REGISTRYINDEX, zl_handlers_ref);
+	if (lua_rawgeti (L, -1, (lua_Integer) ent) != LUA_TTABLE || lua_getfield (L, -1, kind) != LUA_TFUNCTION)
+	{
+		lua_settop (L, 0);
+		return;
+	}
+	lua_remove (L, -2);
+	lua_remove (L, -2);
+	lua_pushinteger (L, (lua_Integer) ent);
+	if (other)
+		lua_pushinteger (L, (lua_Integer) other);
+	else
+		lua_pushnil (L);
+	ZL_PCall (2, 0);
+}
+
+/* ------------------------------------------------------------ context lifecycle */
+
+static void ZL_Close (void)
+{
+	if (zl.L)
+	{
+		lua_close (zl.L);
+		zl.L = NULL;
+	}
+	memset (zl_owned, 0, sizeof (zl_owned));
+}
+
+/* after Host_Error longjmp'd through a script call the state can't be trusted,
+   not even to close it; leak it once rather than crash */
+void ZeroLua_Abandon (void)
+{
+	zl.L = NULL;
+	memset (zl_owned, 0, sizeof (zl_owned));
+}
+
+/* load scripts/server/main.lua if the game has it; no script = pure QuakeC */
+static void ZL_Open (void)
+{
+	lua_State *L;
+	unsigned int pathid;
+	byte *probe;
+
+	ZL_Close ();
+	probe = COM_LoadMallocFile ("scripts/server/main.lua", &pathid);
+	if (!probe)
+		return;
+	free (probe);
+
+	L = ZL_NewState (&zl, (size_t) (CLAMP (1.0f, z_lua_mem.value, 256.0f) * 1024 * 1024));
+	if (!L)
+		Host_Error ("Lua: can't create the server context");
+	zl.L = L;
+	zl.callback_ms = zl.callback_ms_peak = 0;
+	zl.calls = 0;
+	lua_newtable (L);
+	zl_handlers_ref = luaL_ref (L, LUA_REGISTRYINDEX);
+	zl.tick_limit *= 10;	/* loading gets ten frames' worth */
+
+	lua_pushcfunction (L, L_loadscript);
+	lua_pushstring (L, "scripts/server/main.lua");
+	if (!ZL_PCall (1, 1))
+		return;
+	if (!ZL_PCall (0, 1))	/* run the chunk; it returns the game table */
+		return;
+	if (!lua_istable (L, -1))
+	{
+		lua_pop (L, 1);
+		lua_getglobal (L, "game");
+	}
+	if (!lua_istable (L, -1))
+	{
+		ZL_Stop ("scripts/server/main.lua must return the game table (or set a global 'game')");
+		return;
+	}
+	zl_game_ref = luaL_ref (L, LUA_REGISTRYINDEX);
+	Con_DPrintf ("Lua server context: %u KiB after load\n", (unsigned) (zl.mem >> 10));
+}
+
+/* pr_edict.c: QC has no spawn function for this map entity -- does Lua want it? */
+qboolean ZeroLua_ClaimSpawn (edict_t *ent, const char *classname)
+{
+	zentity_t id;
+	if (!zl.L || !ZL_GetHook ("classes", classname))
+		return false;
+	id = Zero_EntId (ent);
+	ZL_Own (id);
+	lua_pushinteger (zl.L, (lua_Integer) id);
+	ZL_PCall (1, 0);
+	return true;
+}
+
+/* ------------------------------------------------------------ composite GameAPI */
+
+static zresult_t LG_Init (zctx_t *ctx)
+{
+	return zl_qc.Init (ctx);
+}
+
+static void LG_Shutdown (zctx_t *ctx)
+{
+	ZL_Close ();
+	zl_qc.Shutdown (ctx);
+}
+
+static zresult_t LG_MapStart (zctx_t *ctx, const zmapdesc_t *map)
+{
+	zresult_t r;
+	ZL_Open ();				/* Lua first, so it can claim map classes */
+	r = zl_qc.MapStart (ctx, map);
+	if (zl.L && ZL_GetHook (NULL, "map_start"))
+	{
+		lua_pushstring (zl.L, map->name);
+		ZL_PCall (1, 0);
+	}
+	ZeroLua_ResetQuota ();
+	return r;
+}
+
+static void LG_MapEnd (zctx_t *ctx)
+{
+	ZL_CallHook ("map_end", 0, false);
+	ZL_Close ();
+	zl_qc.MapEnd (ctx);
+}
+
+static zresult_t LG_ClientEvent (zctx_t *ctx, const zclientevent_t *ev)
+{
+	zresult_t r;
+	if (ev->kind == ZCL_DISCONNECT)
+		ZL_CallHook ("player_leave", ev->player, true);
+	r = zl_qc.ClientEvent (ctx, ev);
+	if (ev->kind == ZCL_PUT_IN_SERVER)
+		ZL_CallHook ("player_join", ev->player, true);
+	return r;
+}
+
+static zresult_t LG_SimEvents (zctx_t *ctx, const zsimevent_t *ev, uint32_t count)
+{
+	uint32_t	i;
+	zresult_t	r;
+
+	if (!zl.L)
+		return zl_qc.SimEvents (ctx, ev, count);	/* no scripts: plain QuakeC */
+
+	for (i = 0; i < count; i++, ev++)
+	{
+		switch (ev->kind)
+		{
+		case ZEV_FRAME_START:
+			ZeroLua_ResetQuota ();
+			r = zl_qc.SimEvents (ctx, ev, 1);
+			if (zl.L && ZL_GetHook (NULL, "tick"))
+			{
+				double t;
+				zl_api->Time (zl_ctx, &t);
+				lua_pushnumber (zl.L, t);
+				lua_pushnumber (zl.L, host_frametime);
+				ZL_PCall (2, 0);
+			}
+			break;
+		case ZEV_THINK:
+		case ZEV_TOUCH:
+		case ZEV_BLOCKED:
+			if (ZL_Owned (ev->ent))
+			{
+				ZL_EntityEvent (ev->kind == ZEV_THINK ? "think" : ev->kind == ZEV_TOUCH ? "touch" : "blocked", ev->ent, ev->other);
+				r = ZR_OK;
+			}
+			else
+				r = zl_qc.SimEvents (ctx, ev, 1);
+			break;
+		default:
+			r = zl_qc.SimEvents (ctx, ev, 1);
+			break;
+		}
+		if (r != ZR_OK)
+			return r;
+	}
+	return ZR_OK;
+}
+
+zresult_t ZeroLua_GameQuery (const zapirequest_t *req, const zengineapi_t *engine, zgameapi_t *out)
+{
+	zresult_t r = Zero_CheckEngineTable (req, engine, ZCAP_ENT | ZCAP_TRACE | ZCAP_RANDOM | ZCAP_MEDIA);
+	if (r != ZR_OK)
+		return r;
+	r = ZeroQC_GameQuery (req, engine, &zl_qc);
+	if (r != ZR_OK)
+		return r;
+	zl_api = engine;
+	zl_ctx = zg_sv_ctx;
+	memset (out, 0, sizeof (*out));
+	out->h = zl_qc.h;
+	out->h.capabilities |= ZGCAP_LUA;
+	out->Init = LG_Init;
+	out->Shutdown = LG_Shutdown;
+	out->MapStart = LG_MapStart;
+	out->MapEnd = LG_MapEnd;
+	out->ClientEvent = LG_ClientEvent;
+	out->SimEvents = LG_SimEvents;
+	return ZR_OK;
+}
+
+/* ------------------------------------------------------------ commands */
+
+static void ZL_Info_f (void)
+{
+	if (!zl.L)
+	{
+		Con_Printf ("Lua server context: off (no scripts/server/main.lua in this game)\n");
+		return;
+	}
+	{
+		int i, owned = 0;
+		for (i = 0; i < MAX_EDICTS; i++)
+			if (zl_owned[i] && ZL_Owned (zl_owned[i]))
+				owned++;
+		Con_Printf ("Lua server context (%s): %u KiB (peak %u, limit %u), %d owned entities\n",
+			LUA_RELEASE, (unsigned) (zl.mem >> 10), (unsigned) (zl.mem_peak >> 10), (unsigned) (zl.mem_limit >> 10), owned);
+		Con_Printf ("  %d callbacks, %.3f ms total, worst %.3f ms; quota %d instructions/frame\n",
+			zl.calls, zl.callback_ms, zl.callback_ms_peak, zl.tick_limit * ZL_HOOKSTEP);
+	}
+}
+
+/* sandbox / limit checks in a throw-away context */
+static int zl_pass, zl_fail;
+static void ZL_Expect (const char *what, int ok)
+{
+	Con_Printf ("  %-54s %s\n", what, ok ? "ok" : "FAILED");
+	if (ok) zl_pass++; else zl_fail++;
+}
+
+/* run code in a fresh sandbox; returns 1 if it ran without error, and the stop reason */
+static int ZL_TryChunk (const char *code, size_t mem, int quota, char *reason, size_t rsize, char *result, size_t ressize)
+{
+	zlctx_t		c;
+	lua_State	*L;
+	int		ok;
+	memset (&c, 0, sizeof (c));
+	L = ZL_NewState (&c, mem);
+	if (!L)
+		return 0;
+	c.tick_limit = quota / ZL_HOOKSTEP;
+	ok = luaL_loadbufferx (L, code, strlen (code), "=selftest", "t") == LUA_OK && lua_pcall (L, 0, 1, 0) == LUA_OK;
+	if (result)
+		q_strlcpy (result, lua_tostring (L, -1) ? lua_tostring (L, -1) : "", ressize);
+	if (reason)
+		q_strlcpy (reason, c.stop_reason, rsize);
+	lua_close (L);
+	return ok && !c.stop_reason[0];
+}
+
+static void ZL_SelfTest_f (void)
+{
+	char	reason[96], res[256];
+	static const char bytecode[] = "\x1bLua\x54";
+	zl_pass = zl_fail = 0;
+	Con_Printf ("Lua sandbox self test (%s)\n", LUA_RELEASE);
+
+	ZL_Expect ("plain script runs", ZL_TryChunk ("local t = {} for i = 1, 1000 do t[i] = i * 2 end return #t", 8 << 20, 100000, reason, sizeof reason, res, sizeof res) && !strcmp (res, "1000"));
+	ZL_Expect ("endless loop stopped by the quota", !ZL_TryChunk ("while true do end", 8 << 20, 100000, reason, sizeof reason, NULL, 0) && strstr (reason, "quota"));
+	ZL_Expect ("pcall cannot swallow the quota", !ZL_TryChunk ("for i = 1, 100 do pcall(function() while true do end end) end return 'survived'", 8 << 20, 100000, reason, sizeof reason, res, sizeof res) && strstr (reason, "quota"));
+	ZL_Expect ("coroutines share the quota", !ZL_TryChunk ("local co = coroutine.wrap(function() while true do end end) co()", 8 << 20, 100000, reason, sizeof reason, NULL, 0) && strstr (reason, "quota"));
+	ZL_Expect ("memory bomb stopped by the limit", !ZL_TryChunk ("local t = {} local s = string.rep('x', 1024) for i = 1, 1e7 do t[i] = s .. i end", 2 << 20, 100000000, reason, sizeof reason, NULL, 0) && strstr (reason, "memory"));
+	ZL_Expect ("big string.rep stopped by the limit", !ZL_TryChunk ("return #string.rep('x', 64 * 1024 * 1024)", 2 << 20, 100000, reason, sizeof reason, NULL, 0) && strstr (reason, "memory"));
+	ZL_Expect ("no io / os / debug / package", ZL_TryChunk ("return tostring(io == nil and os == nil and debug == nil and package == nil)", 8 << 20, 100000, NULL, 0, res, sizeof res) && !strcmp (res, "true"));
+	ZL_Expect ("no load / loadfile / dofile / string.dump", ZL_TryChunk ("return tostring(load == nil and loadfile == nil and dofile == nil and string.dump == nil)", 8 << 20, 100000, NULL, 0, res, sizeof res) && !strcmp (res, "true"));
+	{
+		zlctx_t c;
+		lua_State *L;
+		memset (&c, 0, sizeof (c));
+		L = ZL_NewState (&c, 8 << 20);
+		ZL_Expect ("precompiled bytecode is refused", luaL_loadbufferx (L, bytecode, sizeof (bytecode) - 1, "=bc", "t") != LUA_OK);
+		lua_close (L);
+	}
+	ZL_Expect ("require cannot leave scripts/server", !ZL_TryChunk ("return require('../../id1/config')", 8 << 20, 100000, NULL, 0, res, sizeof res) && strstr (res, "bad module name"));
+	ZL_Expect ("math.random is the engine stream (no randomseed)", ZL_TryChunk ("local r = math.random(1, 6) return tostring(math.randomseed == nil and r >= 1 and r <= 6)", 8 << 20, 100000, NULL, 0, res, sizeof res) && !strcmp (res, "true"));
+	{
+		static const char order[] = "local t = {} for _, k in ipairs{'door','coin','score','alpha','zeta','mid','x1','x2','x3'} do t[k] = true end local s = '' for k in pairs(t) do s = s .. k .. ',' end return s";
+		char res2[256];
+		ZL_TryChunk (order, 8 << 20, 100000, NULL, 0, res, sizeof res);
+		ZL_TryChunk ("local junk = {} for i = 1, 300 do junk[i] = {} end return 0", 8 << 20, 100000, NULL, 0, res2, sizeof res2);	/* shift the heap */
+		ZL_TryChunk (order, 8 << 20, 100000, NULL, 0, res2, sizeof res2);
+		ZL_Expect ("string keys iterate in the same order every run", res[0] && !strcmp (res, res2));
+	}
+	Con_Printf ("Lua sandbox self test: %d passed, %d failed\n", zl_pass, zl_fail);
+}
+
+void ZeroLua_Init (void)
+{
+	Cvar_RegisterVariable (&z_lua_quota);
+	Cvar_RegisterVariable (&z_lua_mem);
+	Cmd_AddCommand ("z_lua", ZL_Info_f);
+	Cmd_AddCommand ("z_lua_selftest", ZL_SelfTest_f);
+}

@@ -486,6 +486,12 @@ void Host_ShutdownServer(qboolean crash)
 	if (!sv.active)
 		return;
 
+	// Zero: end the game backends' map; after a crash a Lua state may have been
+	// left mid-call by the longjmp, so it is dropped without running script hooks
+	if (crash)
+		ZeroLua_Abandon ();
+	Zero_GameMapEnd ();
+
 	sv.active = false;
 
 // stop all client sounds immediately
@@ -857,6 +863,8 @@ void Host_Init (void)
 	Mod_Init ();
 	NET_Init ();
 	SV_Init ();
+	Zero_SvTraceInit ();	// Zero: server-side tools, also on dedicated servers
+	Zero_GameAPI_Init ();
 
 	Con_Printf ("Exe: " __TIME__ " " __DATE__ "\n");
 	Con_Printf ("%4.1f megabyte heap\n", host_parms->memsize/ (1024*1024.0));

@@ -201,7 +201,7 @@ GLOBJS = \
 	gl_rmain.o \
 	gl_fog.o \
 	gl_rmisc.o \
-	r_part.o zero_quality.o zero_bench.o zero_profile.o r_skel.o zero_skel.o r_decal.o zero_svtrace.o zero_gameapi.o zero_game_qc.o \
+	r_part.o zero_quality.o zero_bench.o zero_profile.o r_skel.o zero_skel.o r_decal.o zero_svtrace.o zero_gameapi.o zero_game_qc.o zero_game_lua.o zero_lua_core.o \
 	r_world.o \
 	gl_screen.o \
 	gl_sky.o \

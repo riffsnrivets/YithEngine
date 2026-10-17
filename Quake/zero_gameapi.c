@@ -100,7 +100,7 @@ static zresult_t ZE_Spawn (zctx_t *ctx, zentity_t *out)
 	edict_t *e;
 	if (!ctx || !out || ctx->role != 0)
 		return ZR_DENIED;
-	if (!sv.active)
+	if (!sv.worldmodel || !sv.edicts)	/* loading counts: map_start spawns */
 		return ZR_INVALID;
 	if (sv.num_edicts >= sv.max_edicts)
 	{
@@ -188,7 +188,7 @@ static zresult_t ZE_Trace (zctx_t *ctx, const ztracequery_t *q, zhit_t *out)
 	trace_t		tr;
 	edict_t		*ignore;
 	vec3_t		start, end, mins, maxs;
-	if (!ctx || !q || !out || !sv.active)
+	if (!ctx || !q || !out || !sv.worldmodel)
 		return ZR_INVALID;
 	ignore = q->ignore ? ZG_Live (q->ignore) : sv.edicts;
 	if (!ignore)
@@ -222,11 +222,255 @@ static zresult_t ZE_Attachment (zctx_t *ctx, zentity_t ent, uint32_t id, ztransf
 	return ZR_UNSUPPORTED;
 }
 
+/* ---- 1.1 ---- */
+
+static zresult_t ZE_Precache (zctx_t *ctx, uint32_t kind, const char *name)
+{
+	int i;
+	const char **list;
+	int max;
+	if (!ctx || !name || !name[0] || name[0] <= ' ' || strlen (name) >= MAX_QPATH || strstr (name, ".."))
+		return ZR_INVALID;
+	if (sv.state != ss_loading)
+		return ZR_DENIED;	/* same rule as QuakeC: only while the map loads */
+	if (kind == ZPRE_MODEL) { list = sv.model_precache; max = MAX_MODELS; }
+	else if (kind == ZPRE_SOUND) { list = sv.sound_precache; max = MAX_SOUNDS; }
+	else return ZR_INVALID;
+	for (i = 0; i < max; i++)
+	{
+		if (!list[i])
+		{
+			list[i] = Hunk_Strdup (name, "zprecache");	/* lives as long as the map */
+			if (kind == ZPRE_MODEL)
+				sv.models[i] = Mod_ForName (list[i], true);
+			return ZR_OK;
+		}
+		if (!strcmp (list[i], name))
+			return ZR_OK;
+	}
+	return ZR_LIMIT;
+}
+
+static zresult_t ZE_SetModel (zctx_t *ctx, zentity_t id, const char *name)
+{
+	int		i;
+	qmodel_t	*mod;
+	edict_t		*e = ZG_Live (id);
+	if (!ctx || !e || !name)
+		return ZR_INVALID;
+	for (i = 0; i < MAX_MODELS && sv.model_precache[i]; i++)
+		if (!strcmp (sv.model_precache[i], name))
+			break;
+	if (i == MAX_MODELS || !sv.model_precache[i])
+		return ZR_INVALID;	/* not precached */
+	e->v.model = PR_SetEngineString (sv.model_precache[i]);
+	e->v.modelindex = i;
+	mod = sv.models[i];
+	if (mod && mod->type == mod_brush)
+	{
+		VectorCopy (mod->clipmins, e->v.mins);
+		VectorCopy (mod->clipmaxs, e->v.maxs);
+	}
+	else if (mod)
+	{
+		VectorCopy (mod->mins, e->v.mins);
+		VectorCopy (mod->maxs, e->v.maxs);
+	}
+	else
+	{
+		VectorCopy (vec3_origin, e->v.mins);
+		VectorCopy (vec3_origin, e->v.maxs);
+	}
+	VectorSubtract (e->v.maxs, e->v.mins, e->v.size);
+	SV_LinkEdict (e, false);
+	return ZR_OK;
+}
+
+static zresult_t ZE_SetSize (zctx_t *ctx, zentity_t id, const float mins[3], const float maxs[3])
+{
+	edict_t *e = ZG_Live (id);
+	int i;
+	if (!ctx || !e || !mins || !maxs)
+		return ZR_INVALID;
+	for (i = 0; i < 3; i++)
+		if (mins[i] > maxs[i] || IS_NAN (mins[i]) || IS_NAN (maxs[i]))
+			return ZR_INVALID;
+	VectorCopy (mins, e->v.mins);
+	VectorCopy (maxs, e->v.maxs);
+	VectorSubtract (maxs, mins, e->v.size);
+	SV_LinkEdict (e, false);
+	return ZR_OK;
+}
+
+static zresult_t ZE_Sound (zctx_t *ctx, zentity_t id, int32_t channel, const char *sample, float volume, float attenuation)
+{
+	edict_t *e = ZG_Live (id);
+	int i;
+	if (!ctx || !e || !sample || channel < 0 || channel > 7 || !(volume >= 0 && volume <= 1) || !(attenuation >= 0 && attenuation <= 4))
+		return ZR_INVALID;
+	for (i = 1; i < MAX_SOUNDS && sv.sound_precache[i]; i++)
+		if (!strcmp (sv.sound_precache[i], sample))
+			break;
+	if (i == MAX_SOUNDS || !sv.sound_precache[i])
+		return ZR_INVALID;
+	SV_StartSound (e, channel, sample, (int) (volume * 255), attenuation);
+	return ZR_OK;
+}
+
+static zresult_t ZE_CenterPrint (zctx_t *ctx, zentity_t player, const char *text)
+{
+	edict_t *e = ZG_Live (player);
+	int n;
+	client_t *cl;
+	if (!ctx || !e || !text)
+		return ZR_INVALID;
+	n = NUM_FOR_EDICT (e);
+	if (n < 1 || n > svs.maxclients)
+		return ZR_INVALID;
+	cl = &svs.clients[n - 1];
+	if (!cl->active)
+		return ZR_INVALID;
+	MSG_WriteChar (&cl->message, svc_centerprint);
+	MSG_WriteString (&cl->message, text);
+	return ZR_OK;
+}
+
+static zresult_t ZE_Time (zctx_t *ctx, double *out)
+{
+	if (!ctx || !out)
+		return ZR_INVALID;
+	*out = sv.time;
+	return ZR_OK;
+}
+
+static zresult_t ZE_ListPlayers (zctx_t *ctx, zentity_t *out, uint32_t capacity, uint32_t *count)
+{
+	int i;
+	uint32_t n = 0;
+	if (!ctx || !count)
+		return ZR_INVALID;
+	for (i = 0; i < svs.maxclients; i++)
+		if (svs.clients[i].active && svs.clients[i].spawned)
+		{
+			if (out && n < capacity)
+				out[n] = Zero_EntId (svs.clients[i].edict);
+			n++;
+		}
+	*count = n;
+	return (out && n > capacity) ? ZR_LIMIT : ZR_OK;
+}
+
+static zresult_t ZE_Schedule (zctx_t *ctx, zentity_t id, double nextthink)
+{
+	edict_t *e = ZG_Live (id);
+	if (!ctx || !e || IS_NAN ((float) nextthink))
+		return ZR_INVALID;
+	e->v.nextthink = nextthink > 0 ? (float) nextthink : 0;
+	return ZR_OK;
+}
+
+/* legacy physics only raises touch / blocked when the field is non-zero; a
+   script-owned entity gets a marker value that is never executed as QC
+   (its events are routed by owner before any QC runs) */
+#define ZG_HANDLER_MARK	1
+static zresult_t ZE_SetHandlers (zctx_t *ctx, zentity_t id, uint32_t flags)
+{
+	edict_t *e = ZG_Live (id);
+	if (!ctx || !e || (flags & ~(ZH_TOUCH | ZH_BLOCKED)))
+		return ZR_INVALID;
+	e->v.touch = (flags & ZH_TOUCH) ? ZG_HANDLER_MARK : 0;
+	e->v.blocked = (flags & ZH_BLOCKED) ? ZG_HANDLER_MARK : 0;
+	return ZR_OK;
+}
+
+static string_t *ZG_StrField (edict_t *e, uint32_t field)
+{
+	switch (field)
+	{
+	case ZSTR_CLASSNAME:	return &e->v.classname;
+	case ZSTR_TARGETNAME:	return &e->v.targetname;
+	case ZSTR_TARGET:	return &e->v.target;
+	case ZSTR_MODEL:	return &e->v.model;
+	case ZSTR_NETNAME:	return &e->v.netname;
+	case ZSTR_MESSAGE:	return &e->v.message;
+	}
+	return NULL;
+}
+
+static zresult_t ZE_ReadString (zctx_t *ctx, zentity_t id, uint32_t field, char *buf, uint32_t size)
+{
+	edict_t *e = ZG_Live (id);
+	string_t *f;
+	if (!ctx || !e || !buf || !size || !(f = ZG_StrField (e, field)))
+		return ZR_INVALID;
+	q_strlcpy (buf, PR_GetString (*f), size);
+	return strlen (PR_GetString (*f)) >= size ? ZR_LIMIT : ZR_OK;
+}
+
+/* interned strings: a script that names entities in a loop does not grow memory */
+#define ZG_MAXSTR 512
+static char	*zg_strs[ZG_MAXSTR];
+static int	zg_numstrs;
+static const char *ZG_Intern (const char *text)
+{
+	int i;
+	for (i = 0; i < zg_numstrs; i++)
+		if (!strcmp (zg_strs[i], text))
+			return zg_strs[i];
+	if (zg_numstrs == ZG_MAXSTR)
+		return NULL;
+	return zg_strs[zg_numstrs++] = strdup (text);	/* kept for the whole session: string_t may outlive the map in savegames */
+}
+
+static zresult_t ZE_WriteString (zctx_t *ctx, zentity_t id, uint32_t field, const char *text)
+{
+	edict_t *e = ZG_Live (id);
+	string_t *f;
+	const char *s;
+	if (!ctx || !e || !text || field == ZSTR_MODEL || !(f = ZG_StrField (e, field)) || strlen (text) >= 256)
+		return ZR_INVALID;	/* model goes through SetModel (precache check) */
+	if (!(s = ZG_Intern (text)))
+		return ZR_LIMIT;
+	*f = PR_SetEngineString (s);
+	return ZR_OK;
+}
+
+static zresult_t ZE_Find (zctx_t *ctx, uint32_t field, const char *value, zentity_t after, zentity_t *out)
+{
+	int i;
+	edict_t *e;
+	string_t *f;
+	if (!ctx || !value || !out || field >= ZSTR_NUM)
+		return ZR_INVALID;
+	i = 0;
+	if (after)
+	{
+		if (!Zero_EntFromId (after))
+			return ZR_INVALID;
+		i = (int) (uint32_t) after;	/* index + 1 = the next slot */
+	}
+	for (; i < sv.num_edicts; i++)
+	{
+		e = EDICT_NUM (i);
+		if (e->free || !(f = ZG_StrField (e, field)))
+			continue;
+		if (!strcmp (PR_GetString (*f), value))
+		{
+			*out = Zero_EntId (e);
+			return ZR_OK;
+		}
+	}
+	*out = 0;
+	return ZR_OK;
+}
+
 static const zengineapi_t zg_engine =
 {
-	{ ZAPI_MAJOR, ZAPI_MINOR, sizeof (zengineapi_t), ZCAP_ENT | ZCAP_TRACE | ZCAP_RANDOM, ZAPI_ABI_TAG },
+	{ ZAPI_MAJOR, ZAPI_MINOR, sizeof (zengineapi_t), ZCAP_ENT | ZCAP_TRACE | ZCAP_RANDOM | ZCAP_MEDIA, ZAPI_ABI_TAG },
 	ZE_Log, ZE_Random, ZE_Spawn, ZE_Destroy, ZE_ReadEntity, ZE_WriteEntity, ZE_Trace,
-	ZE_SkelLookup, ZE_Attachment
+	ZE_SkelLookup, ZE_Attachment,
+	ZE_Precache, ZE_SetModel, ZE_SetSize, ZE_Sound, ZE_CenterPrint, ZE_Time, ZE_ListPlayers,
+	ZE_Schedule, ZE_SetHandlers, ZE_ReadString, ZE_WriteString, ZE_Find
 };
 
 /* ------------------------------------------------------------ negotiation */
@@ -273,17 +517,30 @@ zresult_t Zero_CheckEngineTable (const zapirequest_t *req, const zengineapi_t *e
 		return ZR_UNSUPPORTED;
 	if (req->h.abi_tag != ZAPI_ABI_TAG || engine->h.abi_tag != ZAPI_ABI_TAG)
 		return ZR_UNSUPPORTED;
-	if (engine->h.struct_size < sizeof (zengineapi_t))
+	if (engine->h.struct_size < ((needed_caps & ZCAP_MEDIA) ? sizeof (zengineapi_t) : offsetof (zengineapi_t, Precache)))
 		return ZR_UNSUPPORTED;
 	if ((engine->h.capabilities & req->h.capabilities & needed_caps) != needed_caps)
 		return ZR_UNSUPPORTED;
 	return ZR_OK;
 }
 
+static qboolean zg_map_running;
+
+/* the server is going down or switching maps */
+void Zero_GameMapEnd (void)
+{
+	if (!zg_map_running)
+		return;
+	zg_map_running = false;
+	zg_game->MapEnd (zg_sv_ctx);
+}
+
 /* called by SV_SpawnServer in place of ED_LoadFromFile */
 void Zero_GameMapStart (const char *name, const char *entities)
 {
 	zmapdesc_t map;
+	Zero_GameMapEnd ();
+	zg_map_running = true;
 	ZG_NewMapGenerations ();
 	map.name = name;
 	map.entities = entities;
@@ -408,10 +665,11 @@ void Zero_GameAPI_Init (void)
 	zgameapi_t	api;
 
 	ZG_DefaultRequest (&req);
-	if (Zero_GameNegotiate (ZeroQC_GameQuery, &req, &api) != ZR_OK)
-		Sys_Error ("Zero: the QuakeC game backend failed API negotiation");
+	ZeroLua_Init ();
+	if (Zero_GameNegotiate (ZeroLua_GameQuery, &req, &api) != ZR_OK)
+		Sys_Error ("Zero: the game backend failed API negotiation");
 	zg_active = api;
-	zg_backend = "legacy-qc (progs.dat)";
+	zg_backend = "legacy-qc (progs.dat) + lua server scripts when scripts/server/main.lua exists";
 	zg_active.Init (zg_sv_ctx);
 	zg_server_ctx.rng[0] = 1; zg_server_ctx.rng[1] = 2; zg_server_ctx.rng[2] = 3; zg_server_ctx.rng[3] = 4;
 

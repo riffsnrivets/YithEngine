@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.4.7-dev"
+#define ZERO_ENGINE_VERSION	"0.4.8-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -69,4 +69,8 @@ void		R_SetRenderMode (int mode);
 void		Zero_GameAPI_Init (void);
 qboolean	Zero_SvTraceHold (void);
 int		Zero_GameRandInt (void);
+struct edict_s;
+qboolean	ZeroLua_ClaimSpawn (struct edict_s *ent, const char *classname);
+void		ZeroLua_Abandon (void);
+void		Zero_GameMapEnd (void);
 #endif

@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_edict.c -- entity dictionary
 
 #include "quakedef.h"
+#include "zero.h"
 #include "zero_gameapi.h"
 
 dprograms_t		*progs;
@@ -1061,6 +1062,8 @@ void ED_LoadFromFile (const char *data)
 	// look for the spawn function
 		func = ED_FindFunction (classname);
 
+		if (!func && ZeroLua_ClaimSpawn (ent, classname))	// Zero: a Lua server script owns this class
+			continue;
 		if (!func)
 		{
 			Con_SafePrintf ("No spawn function for:\n"); //johnfitz -- was Con_Printf

@@ -23,7 +23,7 @@ Rules (from the design):
 #include <stdint.h>
 
 #define ZAPI_MAJOR	1
-#define ZAPI_MINOR	0
+#define ZAPI_MINOR	1	/* 1.1: Precache .. WriteString appended */
 
 /* platform / pointer width / layout check; bump if a struct layout changes */
 #define ZAPI_ABI_TAG	(0x5A000000u | (uint32_t)(sizeof (void *) << 8) | (uint32_t)sizeof (float))
@@ -53,7 +53,8 @@ typedef struct
 #define ZCAP_TRACE	(1u << 1)
 #define ZCAP_RANDOM	(1u << 2)
 #define ZCAP_SKEL	(1u << 3)	/* SkelLookup / Attachment */
-#define ZCAP_ALL	(ZCAP_ENT | ZCAP_TRACE | ZCAP_RANDOM | ZCAP_SKEL)
+#define ZCAP_MEDIA	(1u << 4)	/* 1.1: precache / setmodel / sound / centerprint */
+#define ZCAP_ALL	(ZCAP_ENT | ZCAP_TRACE | ZCAP_RANDOM | ZCAP_SKEL | ZCAP_MEDIA)
 
 /* GameAPI capability bits */
 #define ZGCAP_LEGACY_QC	(1u << 0)	/* runs progs.dat, uses the QC globals */
@@ -99,7 +100,25 @@ typedef struct
 	zresult_t	(*Trace) (zctx_t *ctx, const ztracequery_t *q, zhit_t *out);
 	zresult_t	(*SkelLookup) (zctx_t *ctx, zentity_t ent, uint32_t kind, const char *name, uint32_t *out);
 	zresult_t	(*Attachment) (zctx_t *ctx, zentity_t ent, uint32_t id, ztransform_t *out);
+	/* ---- 1.1 (appended; check h.struct_size before use) ---- */
+	zresult_t	(*Precache) (zctx_t *ctx, uint32_t kind, const char *name);	/* ZPRE_*, map load only */
+	zresult_t	(*SetModel) (zctx_t *ctx, zentity_t ent, const char *name);
+	zresult_t	(*SetSize) (zctx_t *ctx, zentity_t ent, const float mins[3], const float maxs[3]);
+	zresult_t	(*Sound) (zctx_t *ctx, zentity_t ent, int32_t channel, const char *sample, float volume, float attenuation);
+	zresult_t	(*CenterPrint) (zctx_t *ctx, zentity_t player, const char *text);
+	zresult_t	(*Time) (zctx_t *ctx, double *out);
+	zresult_t	(*ListPlayers) (zctx_t *ctx, zentity_t *out, uint32_t capacity, uint32_t *count);
+	zresult_t	(*Schedule) (zctx_t *ctx, zentity_t ent, double nextthink);	/* <= 0 cancels */
+	zresult_t	(*SetHandlers) (zctx_t *ctx, zentity_t ent, uint32_t zh_flags);	/* which events the entity wants */
+	zresult_t	(*ReadString) (zctx_t *ctx, zentity_t ent, uint32_t field, char *buf, uint32_t size);
+	zresult_t	(*WriteString) (zctx_t *ctx, zentity_t ent, uint32_t field, const char *text);
+	zresult_t	(*Find) (zctx_t *ctx, uint32_t field, const char *value, zentity_t after, zentity_t *out);	/* next live entity whose string field equals value; *out = 0 at the end */
 } zengineapi_t;
+
+enum { ZPRE_MODEL, ZPRE_SOUND };
+enum { ZSTR_CLASSNAME, ZSTR_TARGETNAME, ZSTR_TARGET, ZSTR_MODEL, ZSTR_NETNAME, ZSTR_MESSAGE, ZSTR_NUM };
+#define ZH_TOUCH	(1u << 0)
+#define ZH_BLOCKED	(1u << 1)
 
 /* events the engine hands to the game, in the exact legacy order */
 typedef enum
@@ -152,6 +171,8 @@ typedef struct
 	zresult_t	(*SimEvents) (zctx_t *ctx, const zsimevent_t *ev, uint32_t count);
 } zgameapi_t;
 
+#define ZGCAP_LUA	(1u << 1)	/* Lua server scripts (scripts/server/main.lua) */
+
 /* the request a backend sees in its GameQuery */
 typedef struct
 {
@@ -194,5 +215,10 @@ static inline void ZG_Client (uint32_t kind, struct edict_s *player)
 
 /* QC backend entry point (zero_game_qc.c) */
 zresult_t ZeroQC_GameQuery (const zapirequest_t *req, const zengineapi_t *engine, zgameapi_t *out);
+/* Lua + QuakeC backend (zero_game_lua.c): QC game, Lua-owned entities and rules on top */
+zresult_t ZeroLua_GameQuery (const zapirequest_t *req, const zengineapi_t *engine, zgameapi_t *out);
+void Zero_GameMapEnd (void);
+void ZeroLua_Init (void);
+void ZeroLua_ResetQuota (void);
 
 #endif
