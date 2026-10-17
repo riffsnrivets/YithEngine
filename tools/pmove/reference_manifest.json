@@ -1,0 +1,49 @@
+{
+  "mathlib.c": {
+    "sha256": "29b04e8579ba26f517d00ff7efc19ce8e9cac5c2b808f3c21c3349c3585e90ae",
+    "functions": {
+      "AngleVectors": 198,
+      "VectorLength": 276,
+      "VectorNormalize": 281,
+      "VectorScale": 305,
+      "VectorMA": 235,
+      "CrossProduct": 269
+    }
+  },
+  "view.c": {
+    "sha256": "d6c40148fd65f369304cd22c9ecee9e042baeebbc9945c3ac1c421873c9838b8",
+    "functions": {
+      "V_CalcRoll": 80
+    }
+  },
+  "sv_user.c": {
+    "sha256": "6b6e1e81054173386defb2726f6dbc1b68a7ae8c33e607586e0fcfcc5ecdddee",
+    "functions": {
+      "SV_UserFriction": 121,
+      "SV_Accelerate": 168,
+      "SV_AirAccelerate": 185,
+      "DropPunchAngle": 207,
+      "SV_WaterMove": 225,
+      "SV_WaterJump": 285,
+      "SV_NoclipMove": 304,
+      "SV_AirMove": 325,
+      "SV_ClientThink": 380
+    }
+  },
+  "sv_phys.c": {
+    "sha256": "6d1e9ec257c99a159d7af8d3b816bbd4af06ce35d4989762ee3b891508e15601",
+    "functions": {
+      "SV_CheckVelocity": 89,
+      "ClipVelocity": 194,
+      "SV_FlyMove": 233,
+      "SV_AddGravity": 375,
+      "SV_PushEntity": 405,
+      "SV_CheckStuck": 627,
+      "SV_CheckWater": 673,
+      "SV_WallFriction": 710,
+      "SV_TryUnstick": 744,
+      "SV_WalkMove": 801,
+      "SV_Physics_Client": 902
+    }
+  }
+}
