@@ -1907,8 +1907,8 @@ z_ragdoll 0/1, z_ragdoll_max (simultaneous ragdolls, default 6)
 
 cvar_t	z_ragdoll = {"z_ragdoll", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_ragdoll_max = {"z_ragdoll_max", "6", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
-cvar_t	z_ragdoll_tone = {"z_ragdoll_tone", "0.12", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* muscle pull at the hand-off, per substep */
-cvar_t	z_ragdoll_relax = {"z_ragdoll_relax", "0.8", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* seconds for the muscles to let go */
+cvar_t	z_ragdoll_tone = {"z_ragdoll_tone", "0.08", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* muscle pull at the hand-off, per substep */
+cvar_t	z_ragdoll_relax = {"z_ragdoll_relax", "0.5", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* seconds for the muscles to let go */
 cvar_t	z_ragdoll_dbg = {"z_ragdoll_dbg", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
 
 #define ZR_MAXINST	8
@@ -1933,6 +1933,8 @@ typedef struct
 	short		partof[ZSKEL_MAXBONES];		/* bone -> part, -1 = follows its parent */
 	short		jparent[ZSKEL_MAXRAG];		/* part -> parent part, -1 = root */
 	float		invoff[ZSKEL_MAXRAG][12];	/* body from bone */
+	double		dstart, down_at;		/* death start; when the pelvis reached the floor (measured) */
+	float		floor_z;
 	float		(*local)[12];			/* frozen parent-space matrices, numjoints */
 	float		(*world0)[12];			/* pose at the moment of death, numjoints */
 } zrinst_t;
@@ -1973,7 +1975,7 @@ static void ZR_MatQuat (const float m[12], float q[4])
 }
 
 /* when the death animation hands over: a "ragdoll" event in the sequence, else
-   40% of it (at most 0.8 s) -- the hit and the buckling knees stay animated */
+   30% of it (at most 0.6 s) -- the hit and the buckling knees stay animated */
 static double ZR_HandoffTime (const zskel_t *sk, int seq)
 {
 	const zskelanim_t *a = &sk->anims[seq];
@@ -1981,7 +1983,7 @@ static double ZR_HandoffTime (const zskel_t *sk, int seq)
 	for (i = 0; i < sk->numevents; i++)
 		if (sk->events[i].seq == seq && !strcmp (sk->events[i].name, "ragdoll"))
 			return sk->events[i].frame / (a->fps > 0 ? a->fps : 15);
-	return q_min (0.8, 0.4 * a->num / (a->fps > 0 ? a->fps : 15));
+	return q_min (0.6, 0.3 * a->num / (a->fps > 0 ? a->fps : 15));
 }
 
 static void ZR_Trace (void *user, const float start[3], const float end[3], zphys_hit_t *out)
@@ -2112,6 +2114,8 @@ static zrinst_t *ZR_Create (entity_t *e, zskel_t *sk, float (*model)[12])
 	r->model = e->model;
 	r->seq = e->z_skel_seq;
 	r->born = r->seen = cl.time;
+	r->dstart = e->z_skel_start;
+	r->floor_z = e->origin[2];
 
 	ZR_EntityMatrix (e, E);
 	fwd[0] = E[0]; fwd[1] = E[4]; fwd[2] = E[8];
@@ -2251,9 +2255,10 @@ static zrinst_t *ZR_Create (entity_t *e, zskel_t *sk, float (*model)[12])
 			ZS_Mul (E, zr_amodel[b], Wp);
 			ZS_Mul (Wp, r->invoff[p], Bp);
 			ZS_Mul (r->world0[b], r->invoff[p], Bn);
-			v[0] = (Bn[3] - Bp[3]) / dt + ent_v[0];
-			v[1] = (Bn[7] - Bp[7]) / dt + ent_v[1];
-			v[2] = (Bn[11] - Bp[11]) / dt + ent_v[2];
+			/* a little more than the animation had: the body is heavier than the keyframes */
+			v[0] = (Bn[3] - Bp[3]) / dt * 1.2f + ent_v[0];
+			v[1] = (Bn[7] - Bp[7]) / dt * 1.2f + ent_v[1];
+			v[2] = (Bn[11] - Bp[11]) / dt * 1.2f + ent_v[2] - 40.0f;
 			ZR_MatQuat (Bp, qp);
 			ZR_MatQuat (Bn, qn);
 			c[0] = -qp[0]; c[1] = -qp[1]; c[2] = -qp[2]; c[3] = qp[3];
@@ -2293,7 +2298,7 @@ static void ZR_Muscles (zrinst_t *r, entity_t *e, zskel_t *sk)
 		ZR_MatQuat (B, qb);
 		c[0] = -qa[0]; c[1] = -qa[1]; c[2] = -qa[2]; c[3] = qa[3];
 		ZS_QuatMul (c, qb, rel);
-		zphys_joint_drive (zr_world, j, rel, tone, 2.5f);	/* joint friction stays */
+		zphys_joint_drive (zr_world, j, rel, tone, 1.8f);	/* joint friction stays */
 	}
 }
 
@@ -2350,6 +2355,13 @@ static qboolean ZR_Pose (entity_t *e, zskel_t *sk, float (*model)[12], float (*s
 	if (!r && !(r = ZR_Create (e, sk, model)))
 		return false;
 	r->seen = cl.time;
+	if (!r->down_at && r->numparts)
+	{
+		float c[3], q[4];
+		zphys_get_body (zr_world, r->body[0], c, q, NULL);
+		if (c[2] < r->floor_z + 10)
+			r->down_at = cl.time - r->dstart;
+	}
 	ZR_Muscles (r, e, sk);
 
 	ZR_EntityMatrix (e, E);
@@ -2382,6 +2394,10 @@ static void ZR_Info_f (void)
 			n++, parts += zr_inst[i].numparts;
 	Con_Printf ("ragdolls: %d (%d bodies), %d awake, %d world traces last step\n", n, parts,
 		zr_world ? zphys_num_awake (zr_world) : 0, zr_world ? zphys_num_traces (zr_world) : 0);
+	for (i = 0; i < ZR_MAXINST; i++)
+		if (zr_inst[i].ent)
+			Con_Printf ("  ragdoll %d: hand-off %.2f s after death, pelvis on the floor at %.2f s\n", i,
+				zr_inst[i].born - zr_inst[i].dstart, zr_inst[i].down_at);
 	for (i = 0; i < ZR_MAXINST && Cmd_Argc () > 1; i++)
 		if (zr_inst[i].ent)
 		{
@@ -2534,6 +2550,16 @@ static qboolean		zs_test_on;
 static entity_t		zs_bench_ents[ZSKEL_MAXBENCH];
 static int		zs_bench_count;
 static const qmodel_t	*zs_bench_worldmodel;
+
+static void ZS_Seq_f (void)
+{
+	if (Cmd_Argc () < 2 || !zs_test_on)
+	{
+		Con_Printf ("z_skelseq <sequence>: change what the z_skeltest model plays, without moving it\n");
+		return;
+	}
+	zs_test_ent.frame = atoi (Cmd_Argv (1));
+}
 
 static void ZS_Test_f (void)
 {
@@ -2966,6 +2992,7 @@ void Zero_SkelInit (void)
 	Cvar_RegisterVariable (&z_skel_share);
 	Cmd_AddCommand ("z_skelcheck", ZS_Check_f);
 	Cmd_AddCommand ("z_skeltest", ZS_Test_f);
+	Cmd_AddCommand ("z_skelseq", ZS_Seq_f);
 	Cvar_RegisterVariable (&z_ragdoll);
 	Cvar_RegisterVariable (&z_ragdoll_max);
 	Cvar_RegisterVariable (&z_ragdoll_dbg);
