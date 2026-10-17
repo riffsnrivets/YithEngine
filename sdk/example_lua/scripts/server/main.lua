@@ -57,6 +57,16 @@ function game.map_start(mapname)
     soldier.spawn(spot, spot.yaw)
   end
 
+  -- demo: one soldier down the first corridor, facing the player, so he is met right away
+  local r = math.rad(start_yaw)
+  local ahead = { x = start_ent.origin.x + math.cos(r) * 300, y = start_ent.origin.y + math.sin(r) * 300, z = start_ent.origin.z }
+  local tr = engine.trace(start_ent.origin, ahead)
+  if tr and not tr.startsolid and tr.fraction > 0.6 then
+    local d = 300 * tr.fraction - 40
+    soldier.spawn({ x = start_ent.origin.x + math.cos(r) * d, y = start_ent.origin.y + math.sin(r) * d, z = start_ent.origin.z }, start_yaw + 180)
+    spots[#spots + 1] = true
+  end
+
   print(("lua: %d tokens, %d soldiers spawned on %s"):format(total, #spots, mapname))
 end
 
