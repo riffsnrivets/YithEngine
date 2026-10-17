@@ -39,6 +39,8 @@ static particle_t	*active_particles, *free_particles, *particles;
 static int	r_numparticles;
 
 static gltexture_t *particletexture, *particletexture1, *particletexture2, *particletexture3; //johnfitz
+static gltexture_t *particletexture4; /* Zero: chunky 8x8 pixel disc for z_fx_style 0 */
+extern cvar_t z_fx_style;
 static float texturescalefactor; //johnfitz -- compensate for apparent size of different particle textures
 
 cvar_t	r_particles = {"r_particles","1", CVAR_ARCHIVE}; //johnfitz
@@ -112,9 +114,27 @@ void R_InitParticleTextures (void)
 		}
 	particletexture3 = TexMgr_LoadImage (NULL, "particle3", 64, 64, SRC_RGBA, particle3_data, "", (src_offset_t)particle3_data, TEXPREF_PERSIST | TEXPREF_ALPHA | TEXPREF_LINEAR);
 
+	// Zero: particle texture 4 -- chunky pixel disc, hard edges, no filtering.
+	// Keeps round smoke/flash shapes but reads as Quake-era pixels, not vector dots.
+	{
+		static byte	particle4_data[8*8*4];
+		dst = particle4_data;
+		for (x=0 ; x<8 ; x++)
+			for (y=0 ; y<8 ; y++)
+			{
+				float dx = x - 3.5f, dy = y - 3.5f;
+				*dst++ = 255;
+				*dst++ = 255;
+				*dst++ = 255;
+				*dst++ = (dx*dx + dy*dy < 9.0f) ? 255 : 0;	/* 8x8 octagon-ish disc */
+			}
+		particletexture4 = TexMgr_LoadImage (NULL, "particle4", 8, 8, SRC_RGBA, particle4_data, "", (src_offset_t)particle4_data, TEXPREF_PERSIST | TEXPREF_ALPHA | TEXPREF_NEAREST);
+	}
+
 	//set default
 	particletexture = particletexture1;
 	texturescalefactor = 1.27;
+	Zero_FxStyleParticles ();
 }
 
 /*
@@ -127,7 +147,8 @@ static void R_SetParticleTexture_f (cvar_t *var)
 	switch ((int)(r_particles.value))
 	{
 	case 1:
-		particletexture = particletexture1;
+		/* Zero: z_fx_style 0 = pixel look (hard 8x8 disc), 1 = smooth filtered dot */
+		particletexture = (z_fx_style.value || !particletexture4) ? particletexture1 : particletexture4;
 		texturescalefactor = 1.27;
 		break;
 	case 2:
@@ -139,6 +160,13 @@ static void R_SetParticleTexture_f (cvar_t *var)
 //		texturescalefactor = 1.5;
 //		break;
 	}
+}
+
+/* Zero: re-pick the particle texture after z_fx_style changes */
+void Zero_FxStyleParticles (void)
+{
+	if (particletexture1)
+		R_SetParticleTexture_f (&r_particles);
 }
 
 /*

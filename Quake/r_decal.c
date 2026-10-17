@@ -5,6 +5,7 @@
 #include "quakedef.h"
 #include "glquake.h"
 #include "zero.h"
+#include "image.h"
 
 #define ZD_MAX 512
 #define ZD_VERTS 72 /* 24 clipped triangles per mark; overflow rejects the mark */
@@ -15,6 +16,9 @@
 
 cvar_t z_decals = {"z_decals", "256", CVAR_ARCHIVE};
 cvar_t z_decal_fade = {"z_decal_fade", "30", CVAR_ARCHIVE};
+/* 0 = pixel (Quake-palette pixel art, nearest filter, hard edges, dithered fade, no blending)
+   1 = smooth (filtered, soft alpha). Also picks the particle texture (r_part.c). */
+cvar_t z_fx_style = {"z_fx_style", "0", CVAR_ARCHIVE};
 extern cvar_t z_ps1, gl_zfix;
 
 typedef struct {
@@ -62,7 +66,8 @@ static double zd_lasttime;
 static byte zd_atlas_pixels[ZD_ATLAS_W * ZD_ATLAS_H * 4];
 static gltexture_t *zd_atlas;
 static GLuint zd_program;
-static GLint zd_ps1loc = -1;
+static GLint zd_ps1loc = -1, zd_pixloc = -1;
+static int zd_atlas_style = -1;
 
 static int ZD_Budget (void)
 {
@@ -403,30 +408,107 @@ void R_Decals_CreateShaders (void)
 		"void main(){ gl_Position = Ps1.x>0.5 ? Clip : gl_ModelViewProjectionMatrix*vec4(Position,1.0);\n"
 		"TexCoord=UV; AffTex=vec3(UV*gl_Position.w,gl_Position.w); Tint=Color; Depth=gl_Position.w; }\n";
 	const GLchar *fs =
-		"#version 110\nuniform sampler2D Atlas; uniform vec4 Ps1;\n"
+		"#version 110\nuniform sampler2D Atlas; uniform vec4 Ps1; uniform float Pix;\n"
 		"varying vec2 TexCoord; varying vec3 AffTex; varying vec4 Tint; varying float Depth;\n"
 		"float b2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}\n"
-		"void main(){ vec2 uv=Ps1.x>0.5 ? AffTex.xy/AffTex.z : TexCoord; vec4 c=texture2D(Atlas,uv)*Tint;\n"
+		"void main(){ vec2 uv=Ps1.x>0.5 ? AffTex.xy/AffTex.z : TexCoord; vec4 t=texture2D(Atlas,uv); vec4 c=t*Tint;\n"
+		"if(Pix>0.5){ if(t.a<0.5 || Tint.a<=b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy)) discard; c.a=1.0; }\n"
 		"float f=gl_Fog.end>2.0 ? (gl_Fog.end-Depth)*gl_Fog.scale : exp(-gl_Fog.density*gl_Fog.density*Depth*Depth);\n"
 		"c.rgb=mix(gl_Fog.color.rgb,c.rgb,clamp(f,0.0,1.0));\n"
 		"if(Ps1.x>0.5) c.rgb=floor(c.rgb*Ps1.w+b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy))/Ps1.w;\n"
 		"gl_FragColor=c; }\n";
-	zd_program=0; zd_ps1loc=-1;
+	zd_program=0; zd_ps1loc=-1; zd_pixloc=-1;
 	if (!gl_glsl_alias_able) return; /* same capability gate as the world's PS1 shader */
 	zd_program=GL_CreateProgram(vs,fs,Q_COUNTOF(bindings),bindings);
 	if (zd_program) {
 		GLint atlas = GL_GetUniformLocation(&zd_program,"Atlas");
 		zd_ps1loc=GL_GetUniformLocation(&zd_program,"Ps1");
+		zd_pixloc=GL_GetUniformLocation(&zd_program,"Pix");
 		if (zd_program) { GL_UseProgramFunc(zd_program); GL_Uniform1iFunc(atlas,0); GL_UseProgramFunc(0); }
 	}
 }
 
+static unsigned int ZD_Noise (int x, int y, int seed)
+{
+	unsigned int h=(unsigned)(x*1973+y*9277+seed*26699);
+	h=(h^(h>>7))*15731u; h^=h>>13; h*=1376312589u;
+	return (h>>8)&255;
+}
+
+/* nearest colour of the Quake palette, skipping the fullbright rows */
+static void ZD_Palettize (byte *p)
+{
+	int i,best=0,bd=1<<30;
+	for (i=0;i<224;i++) {
+		const byte *q=(const byte *)&d_8to24table[i];
+		int dr=p[0]-q[0], dg=p[1]-q[1], db=p[2]-q[2], d=dr*dr*3+dg*dg*4+db*db*2;
+		if (d<bd) { bd=d; best=i; }
+	}
+	memcpy(p,&d_8to24table[best],3);
+}
+
+/* Pixel style: 14x14 "art pixels" per mark (each art pixel = 4x4 atlas texels, inside the
+   4-texel gutter), Quake palette colours, 1-bit alpha with dithered ragged edges. */
+static void ZD_PixelArt (int kind, byte *cell /* 64x64 RGBA inside the atlas, row stride ZD_ATLAS_W*4 */)
+{
+	int ax,ay,x,y;
+	for (ay=0;ay<14;ay++) for (ax=0;ax<14;ax++) {
+		float dx=ax-6.5f, dy=ay-6.5f, r=sqrtf(dx*dx+dy*dy);
+		int n=ZD_Noise(ax,ay,kind+7), n2=ZD_Noise(ay,ax,kind+31);
+		float ang=atan2f(dy,dx), lobes;
+		byte c[4]={0,0,0,0};
+		if (kind==ZDECAL_BULLET) {
+			float edge=3.2f+(n2/255.0f)*1.4f;
+			if (r<1.6f) { c[0]=c[1]=c[2]=8; c[3]=255; }
+			else if (r<2.6f) { c[0]=c[1]=c[2]=(byte)(28+(n&15)); c[3]=255; }
+			else if (r<edge && (n&3)) { c[0]=c[1]=c[2]=(byte)(58+(n&31)); c[3]=255; }	/* chipped rim */
+		} else if (kind==ZDECAL_BLOOD) {
+			lobes=4.2f+1.3f*sinf(ang*5+1.3f)+0.9f*sinf(ang*3-0.4f)+(n2/255.0f)*0.8f;
+			if (r<lobes) { c[0]=(byte)(96+(n&31)); c[1]=(byte)(6+(n&7)); c[2]=(byte)(4+(n&7)); c[3]=255; }
+			else if (n>246 && r<6.8f) { c[0]=120; c[1]=10; c[2]=8; c[3]=255; }	/* droplets */
+		} else {
+			float t=(r-4.0f)/2.8f;
+			if (t<(n/255.0f)) {	/* solid core, dithered falloff */
+				byte v=(byte)(r<2.5f ? 10 : 18+(n&15));
+				c[0]=v+6; c[1]=v+3; c[2]=v; c[3]=255;
+			}
+		}
+		if (c[3]) ZD_Palettize(c);
+		for (y=0;y<4;y++) for (x=0;x<4;x++)
+			memcpy(cell+(((4+ay*4+y)*ZD_ATLAS_W)+(4+ax*4+x))*4,c,4);
+	}
+}
+
+/* textures/zero_decals.(tga|png|pcx): four square cells side by side (bullet, blood,
+   scorch, spare), any cell size; leave a transparent border of 1/16 cell. Overrides the
+   generated art in both styles; pixel style keeps it unfiltered. */
+static qboolean ZD_LoadExternal (void)
+{
+	int w,h,kind,x,y,cw,mark=Hunk_LowMark();
+	byte *img=Image_LoadImage("textures/zero_decals",&w,&h);
+	if (!img || w<4 || h<1 || w<h*4-3 || w>h*4+3) {
+		if (img) Con_Printf("zero_decals: expected 4 square cells side by side, got %dx%d\n",w,h);
+		Hunk_FreeToLowMark(mark); return false;
+	}
+	cw=w/4;
+	for (kind=0;kind<4;kind++) for (y=0;y<64;y++) for (x=0;x<64;x++) {
+		int sx=kind*cw+x*cw/64, sy=y*h/64;
+		memcpy(zd_atlas_pixels+(y*ZD_ATLAS_W+kind*64+x)*4,img+(sy*w+sx)*4,4);
+	}
+	Hunk_FreeToLowMark(mark);
+	return true;
+}
+
 static void ZD_Atlas (void)
 {
-	int kind,x,y;
-	if (zd_atlas) return;
+	int kind,x,y,style=z_fx_style.value ? 1 : 0;
+	if (zd_atlas && zd_atlas_style==style) return;
+	if (zd_atlas) { TexMgr_FreeTexture(zd_atlas); zd_atlas=NULL; }
+	zd_atlas_style=style;
 	memset(zd_atlas_pixels,0,sizeof(zd_atlas_pixels));
-	for (kind=0;kind<3;kind++) for (y=4;y<60;y++) for (x=4;x<60;x++) {
+	if (ZD_LoadExternal()) ;
+	else if (!style) for (kind=0;kind<3;kind++) ZD_PixelArt(kind,zd_atlas_pixels+kind*64*4);
+	else for (kind=0;kind<3;kind++) for (y=4;y<60;y++) for (x=4;x<60;x++) {
 		float dx=(x-31.5f)/26, dy=(y-31.5f)/26, r=sqrtf(dx*dx+dy*dy);
 		unsigned int hash=(unsigned)(x*1973+y*9277+kind*26699);
 		float noise; float a; byte *p=zd_atlas_pixels+(y*ZD_ATLAS_W+kind*64+x)*4;
@@ -437,7 +519,7 @@ static void ZD_Atlas (void)
 		p[3]=(byte)(a*220);
 	}
 	zd_atlas=TexMgr_LoadImage(NULL,"zero_decal_atlas",ZD_ATLAS_W,ZD_ATLAS_H,SRC_RGBA,zd_atlas_pixels,
-		"",(src_offset_t)zd_atlas_pixels,TEXPREF_PERSIST|TEXPREF_ALPHA|TEXPREF_LINEAR|TEXPREF_NOPICMIP);
+		"",(src_offset_t)zd_atlas_pixels,TEXPREF_PERSIST|TEXPREF_ALPHA|TEXPREF_NOPICMIP|(style ? TEXPREF_LINEAR : TEXPREF_NEAREST));
 }
 
 void R_Decals_Draw (void)
@@ -445,6 +527,7 @@ void R_Decals_Draw (void)
 	int i,j,k,n=0,active=0,order[ZD_MAX],ordered=0,budget=ZD_Budget();
 	float mv[16],pr[16],mvp[16],gridx=1,gridy=1;
 	qboolean ps1 = zd_program && z_ps1.value;
+	qboolean pixel = !z_fx_style.value;
 	extern cvar_t z_ps1_res;
 	zd_draws=zd_visible=0;
 	if (!cl.worldmodel) return;
@@ -501,11 +584,20 @@ void R_Decals_Draw (void)
 	ZD_Atlas(); GL_DisableMultitexture(); GL_SelectTexture(GL_TEXTURE0_ARB); GL_Bind(zd_atlas);
 	GL_ClearBufferBindings();
 	if (GL_ClientActiveTextureFunc) GL_ClientActiveTextureFunc(GL_TEXTURE0_ARB);
-	glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDepthMask(GL_FALSE);
-	glDisable(GL_ALPHA_TEST); glDisable(GL_CULL_FACE); glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);
+	/* pixel style: hard edges, no blending (cheaper fill on old GPUs); the GLSL path fades
+	   with an ordered dither, the fixed-function path with a plain alpha test */
+	if (pixel) {
+		glDisable(GL_BLEND);
+		if (zd_program) glDisable(GL_ALPHA_TEST); else { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER,0.5f); }
+	} else {
+		glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_ALPHA_TEST);
+	}
+	glDepthMask(GL_FALSE);
+	glDisable(GL_CULL_FACE); glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);
 	GL_PolygonOffset(-1);
 	if (zd_program) {
 		GL_UseProgramFunc(zd_program); Zero_SetPS1Uniform(zd_ps1loc);
+		if (zd_pixloc>=0) GL_Uniform1fFunc(zd_pixloc,pixel ? 1.0f : 0.0f);
 		for(i=0;i<4;i++) GL_EnableVertexAttribArrayFunc(i);
 		GL_VertexAttribPointerFunc(0,3,GL_FLOAT,GL_FALSE,sizeof(zd_drawvert_t),zd_batch[0].xyz);
 		GL_VertexAttribPointerFunc(1,2,GL_FLOAT,GL_FALSE,sizeof(zd_drawvert_t),zd_batch[0].uv);
@@ -521,6 +613,7 @@ void R_Decals_Draw (void)
 	if (zd_program) { for(i=0;i<4;i++) GL_DisableVertexAttribArrayFunc(i); GL_UseProgramFunc(0); }
 	else { glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_VERTEX_ARRAY); }
 	GL_PolygonOffset(0); if(gl_cull.value) glEnable(GL_CULL_FACE);
+	if (pixel && !zd_program) { glDisable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER,0.666f); }
 	glDepthMask(GL_TRUE); glDisable(GL_BLEND); glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE); glColor4f(1,1,1,1);
 }
 
@@ -548,9 +641,16 @@ static void ZD_Stats_f (void)
 	Con_Printf("decals %d/%d, visible %d, atlas draws %d, queued %d, dropped %d\n",count,ZD_Budget(),zd_visible,zd_draws,zd_num_pending,zd_dropped);
 }
 
+static void ZD_FxStyle_f (cvar_t *var)
+{
+	(void)var;
+	Zero_FxStyleParticles();	/* the decal atlas rebuilds itself on the next draw */
+}
+
 void R_Decals_Init (void)
 {
 	Cvar_RegisterVariable(&z_decals); Cvar_RegisterVariable(&z_decal_fade);
+	Cvar_RegisterVariable(&z_fx_style); Cvar_SetCallback(&z_fx_style,ZD_FxStyle_f);
 	Cmd_AddCommand("z_decaltest",ZD_Test_f); Cmd_AddCommand("z_decalstats",ZD_Stats_f);
 	R_Decals_Clear();
 }
