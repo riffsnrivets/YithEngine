@@ -589,6 +589,52 @@ static int L_net_set (lua_State *L)
 	return 0;
 }
 
+/* ---- rigid-body props (zero_phys_sv.c) ---- */
+static int L_phys_box (lua_State *L)
+{
+	zentity_t	id = ZL_CheckOwned (L, 1);
+	float		mass = (float) luaL_optnumber (L, 2, 30), half[3];
+	int		has = !lua_isnoneornil (L, 3);
+	if (has) ZL_CheckVec (L, 3, half);
+	if (!Zero_PhysAddProp (Zero_EntFromId (id), 2 /* ZPHYS_BOX */, has ? half : NULL, mass))
+		return luaL_error (L, "phys_box: no room (128 bodies) or no model");
+	return 0;
+}
+
+static int L_phys_sphere (lua_State *L)
+{
+	zentity_t	id = ZL_CheckOwned (L, 1);
+	float		r[3] = {(float) luaL_checknumber (L, 2), 0, 0};
+	if (!Zero_PhysAddProp (Zero_EntFromId (id), 0 /* ZPHYS_SPHERE */, r, (float) luaL_optnumber (L, 3, 20)))
+		return luaL_error (L, "phys_sphere: no room (128 bodies)");
+	return 0;
+}
+
+static int L_phys_impulse (lua_State *L)
+{
+	zentity_t	id = ZL_CheckId (L, 1);
+	float		imp[3], at[3];
+	int		has = !lua_isnoneornil (L, 3);
+	ZL_CheckVec (L, 2, imp);
+	if (has) ZL_CheckVec (L, 3, at);
+	lua_pushboolean (L, Zero_PhysImpulse (Zero_EntFromId (id), imp, has ? at : NULL));
+	return 1;
+}
+
+static int L_phys_blast (lua_State *L)
+{
+	float o[3];
+	ZL_CheckVec (L, 1, o);
+	Zero_PhysBlast (o, (float) luaL_checknumber (L, 2), (float) luaL_checknumber (L, 3));
+	return 0;
+}
+
+static int L_phys_remove (lua_State *L)
+{
+	Zero_PhysRemoveProp (Zero_EntFromId (ZL_CheckOwned (L, 1)));
+	return 0;
+}
+
 /* player slots (1..maxclients) are stable across a savegame load, entity ids are not */
 static int L_player (lua_State *L)
 {
@@ -619,6 +665,8 @@ static const luaL_Reg zl_engine_funcs[] =
 	{"get", L_get}, {"set", L_set}, {"setmodel", L_setmodel}, {"setsize", L_setsize},
 	{"think", L_think}, {"on", L_on}, {"sound", L_sound}, {"centerprint", L_centerprint},
 	{"trace", L_trace}, {"find", L_find}, {"net_set", L_net_set}, {"player", L_player}, {"slot", L_slot},
+	{"phys_box", L_phys_box}, {"phys_sphere", L_phys_sphere}, {"phys_impulse", L_phys_impulse},
+	{"phys_blast", L_phys_blast}, {"phys_remove", L_phys_remove},
 	{NULL, NULL}
 };
 

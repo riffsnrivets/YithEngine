@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_phys.c
 
 #include "quakedef.h"
+#include "zero.h"
 #include "zero_gameapi.h"
 
 /*
@@ -1233,6 +1234,8 @@ void SV_Physics (void)
 		}
 	//johnfitz
 	}
+
+	Zero_PhysServerFrame ();	// Zero: rigid-body props
 
 	if (pr_global_struct->force_retouch)
 		pr_global_struct->force_retouch--;

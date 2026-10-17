@@ -561,6 +561,7 @@ static qboolean zg_map_running;
 void Zero_GameAfterLoad (const char *savename)
 {
 	ZG_NewMapGenerations ();
+	Zero_PhysAfterLoad ();
 	ZeroLua_AfterLoad (savename);
 }
 
@@ -580,6 +581,7 @@ void Zero_GameMapStart (const char *name, const char *entities)
 	Zero_GameMapEnd ();
 	zg_map_running = true;
 	ZG_SeedStreams (name);
+	Zero_PhysReset ();
 	ZG_NewMapGenerations ();
 	map.name = name;
 	map.entities = entities;

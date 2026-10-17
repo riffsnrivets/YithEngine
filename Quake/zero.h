@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.5.0-dev"
+#define ZERO_ENGINE_VERSION	"0.5.1-dev"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -74,6 +74,14 @@ struct edict_s;
 qboolean	ZeroLua_ClaimSpawn (struct edict_s *ent, const char *classname);
 void		ZeroLua_Abandon (void);
 void		ZeroLuaCL_Init (void);
+void		Zero_PhysInit (void);
+void		Zero_PhysReset (void);
+void		Zero_PhysAfterLoad (void);
+void		Zero_PhysServerFrame (void);
+qboolean	Zero_PhysAddProp (struct edict_s *e, int shape, const float *half, float mass);
+void		Zero_PhysRemoveProp (struct edict_s *e);
+qboolean	Zero_PhysImpulse (struct edict_s *e, const float *impulse, const float *at);
+void		Zero_PhysBlast (const float *origin, float radius, float force);
 void		ZeroLuaCL_Open (void);
 void		ZeroLuaCL_Close (void);
 void		ZeroLuaCL_Draw (void);
