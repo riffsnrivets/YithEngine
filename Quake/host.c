@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // host.c -- coordinates spawning and killing of local servers
 
 #include "quakedef.h"
+#include "zero_gameapi.h"
 #include "zero.h"
 #include "bgmusic.h"
 #include <setjmp.h>
@@ -433,7 +434,7 @@ void SV_DropClient (qboolean crash)
 		// this will set the body to a dead frame, among other things
 			saveSelf = pr_global_struct->self;
 			pr_global_struct->self = EDICT_TO_PROG(host_client->edict);
-			PR_ExecuteProgram (pr_global_struct->ClientDisconnect);
+			ZG_Client (ZCL_DISCONNECT, host_client->edict);
 			pr_global_struct->self = saveSelf;
 		}
 
@@ -648,7 +649,7 @@ void Host_ServerFrame (void)
 
 // move things around and think
 // always pause in single player if in console or menus
-	if (!sv.paused && (svs.maxclients > 1 || key_dest == key_game) )
+	if (!sv.paused && (svs.maxclients > 1 || key_dest == key_game) && !Zero_SvTraceHold ())
 	{
 		SV_Physics ();
 		Zero_SvTraceFrame ();	// Zero: behaviour trace (z_svtrace)

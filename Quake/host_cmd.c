@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero_gameapi.h"
 #include "filenames.h"
 #ifndef _WIN32
 #include <dirent.h>
@@ -1600,7 +1601,7 @@ static void Host_Kill_f (void)
 
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(sv_player);
-	PR_ExecuteProgram (pr_global_struct->ClientKill);
+	ZG_Client (ZCL_KILL, sv_player);
 }
 
 /*
@@ -1714,12 +1715,12 @@ static void Host_Spawn_f (void)
 		// call the spawn function
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(sv_player);
-		PR_ExecuteProgram (pr_global_struct->ClientConnect);
+		ZG_Client (ZCL_CONNECT, sv_player);
 
 		if ((Sys_DoubleTime() - NET_QSocketGetTime(host_client->netconnection)) <= sv.time)
 			Sys_Printf ("%s entered the game\n", host_client->name);
 
-		PR_ExecuteProgram (pr_global_struct->PutClientInServer);
+		ZG_Client (ZCL_PUT_IN_SERVER, sv_player);
 	}
 
 // send all current names, colors, and frag counts

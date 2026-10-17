@@ -312,6 +312,7 @@ void Zero_Init (void)
 	Zero_SkelInit ();
 	R_Decals_Init ();
 	Zero_SvTraceInit ();
+	Zero_GameAPI_Init ();
 	Cmd_AddCommand ("z_benchstages", Zero_BenchStages_f);
 	Cmd_AddCommand ("z_boomtest", CL_BoomTest_f);
 }

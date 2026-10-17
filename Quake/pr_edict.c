@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_edict.c -- entity dictionary
 
 #include "quakedef.h"
+#include "zero_gameapi.h"
 
 dprograms_t		*progs;
 dfunction_t		*pr_functions;
@@ -122,6 +123,7 @@ edict_t *ED_Alloc (void)
 		if (e->free && ( e->freetime < 2 || sv.time - e->freetime > 0.5 ) )
 		{
 			ED_ClearEdict (e);
+			Zero_EntBump (e);
 			return e;
 		}
 	}
@@ -133,6 +135,7 @@ edict_t *ED_Alloc (void)
 	e = EDICT_NUM(i);
 	memset(e, 0, pr_edict_size); // ericw -- switched sv.edicts to malloc(), so we are accessing uninitialized memory and must fully zero it, not just ED_ClearEdict
 	e->baseline.scale = ENTSCALE_DEFAULT;
+	Zero_EntBump (e);
 
 	return e;
 }

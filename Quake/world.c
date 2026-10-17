@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // world.c -- world query functions
 
 #include "quakedef.h"
+#include "zero_gameapi.h"
 
 /*
 
@@ -368,7 +369,7 @@ void SV_TouchLinks (edict_t *ent)
 		pr_global_struct->self = EDICT_TO_PROG(touch);
 		pr_global_struct->other = EDICT_TO_PROG(ent);
 		pr_global_struct->time = sv.time;
-		PR_ExecuteProgram (touch->v.touch);
+		ZG_Event (ZEV_TOUCH, touch, ent);
 
 		pr_global_struct->self = old_self;
 		pr_global_struct->other = old_other;

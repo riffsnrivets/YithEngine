@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_phys.c
 
 #include "quakedef.h"
+#include "zero_gameapi.h"
 
 /*
 
@@ -140,7 +141,7 @@ qboolean SV_RunThink (edict_t *ent)
 	pr_global_struct->time = thinktime;
 	pr_global_struct->self = EDICT_TO_PROG(ent);
 	pr_global_struct->other = EDICT_TO_PROG(sv.edicts);
-	PR_ExecuteProgram (ent->v.think);
+	ZG_Event (ZEV_THINK, ent, sv.edicts);
 
 	return !ent->free;
 }
@@ -164,14 +165,14 @@ void SV_Impact (edict_t *e1, edict_t *e2)
 	{
 		pr_global_struct->self = EDICT_TO_PROG(e1);
 		pr_global_struct->other = EDICT_TO_PROG(e2);
-		PR_ExecuteProgram (e1->v.touch);
+		ZG_Event (ZEV_TOUCH, e1, e2);
 	}
 
 	if (e2->v.touch && e2->v.solid != SOLID_NOT)
 	{
 		pr_global_struct->self = EDICT_TO_PROG(e2);
 		pr_global_struct->other = EDICT_TO_PROG(e1);
-		PR_ExecuteProgram (e2->v.touch);
+		ZG_Event (ZEV_TOUCH, e2, e1);
 	}
 
 	pr_global_struct->self = old_self;
@@ -545,7 +546,7 @@ void SV_PushMove (edict_t *pusher, float movetime)
 			{
 				pr_global_struct->self = EDICT_TO_PROG(pusher);
 				pr_global_struct->other = EDICT_TO_PROG(check);
-				PR_ExecuteProgram (pusher->v.blocked);
+				ZG_Event (ZEV_BLOCKED, pusher, check);
 			}
 
 		// move back any entities we already moved
@@ -598,7 +599,7 @@ void SV_Physics_Pusher (edict_t *ent)
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG(ent);
 		pr_global_struct->other = EDICT_TO_PROG(sv.edicts);
-		PR_ExecuteProgram (ent->v.think);
+		ZG_Event (ZEV_THINK, ent, sv.edicts);
 		if (ent->free)
 			return;
 	}
@@ -907,7 +908,7 @@ void SV_Physics_Client (edict_t	*ent, int num)
 //
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(ent);
-	PR_ExecuteProgram (pr_global_struct->PlayerPreThink);
+	ZG_Event (ZEV_PLAYER_PRETHINK, ent, NULL);
 
 //
 // do a move
@@ -962,7 +963,7 @@ void SV_Physics_Client (edict_t	*ent, int num)
 
 	pr_global_struct->time = sv.time;
 	pr_global_struct->self = EDICT_TO_PROG(ent);
-	PR_ExecuteProgram (pr_global_struct->PlayerPostThink);
+	ZG_Event (ZEV_PLAYER_POSTTHINK, ent, NULL);
 }
 
 //============================================================================
@@ -1176,7 +1177,7 @@ void SV_Physics (void)
 	pr_global_struct->self = EDICT_TO_PROG(sv.edicts);
 	pr_global_struct->other = EDICT_TO_PROG(sv.edicts);
 	pr_global_struct->time = sv.time;
-	PR_ExecuteProgram (pr_global_struct->StartFrame);
+	ZG_Event (ZEV_FRAME_START, NULL, NULL);
 
 //SV_CheckAllEnts ();
 

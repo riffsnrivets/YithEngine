@@ -20,6 +20,7 @@ happens. Pair it with a cfg of scripted inputs (+forward, wait, +attack ...).
 
 extern cvar_t	host_framerate;
 static FILE	*zt_file;
+static cvar_t	zt_detail = {"z_svtrace_detail", "0", CVAR_NONE};	/* frames with per-entity dump */
 static int	zt_frames, zt_left;
 static float	zt_old_framerate;
 static char	zt_name[MAX_QPATH];
@@ -37,12 +38,30 @@ float Zero_GameRandom (void)
 	return ((zt_rng >> 16) & 0x7fff) / ((float) 0x7fff);
 }
 
+/* integer form for engine-side game decisions (monster chase direction in
+   sv_move.c): same stream as QuakeC random() while a trace records */
+int Zero_GameRandInt (void)
+{
+	if (!zt_rng_custom)
+		return rand ();
+	zt_rng = zt_rng * 1103515245u + 12345u;
+	return (zt_rng >> 16) & 0x7fff;
+}
+
 static unsigned int ZT_Hash (const byte *p, int len, unsigned int h)
 {
 	int i;
 	for (i = 0; i < len; i++)
 		h = (h ^ p[i]) * 16777619u;	/* FNV-1a */
 	return h;
+}
+
+/* While recording, the world waits for the player: how many server frames run
+   before the client finishes connecting depends on real time, and monsters that
+   already moved in those frames made two runs differ from frame 0. */
+qboolean Zero_SvTraceHold (void)
+{
+	return zt_file && sv.active && !svs.clients[0].spawned;
 }
 
 void Zero_SvTraceFrame (void)
@@ -61,6 +80,14 @@ void Zero_SvTraceFrame (void)
 		active++;
 		h = ZT_Hash ((const byte *) &i, sizeof (i), h);
 		h = ZT_Hash ((const byte *) &ent->v, progs->entityfields * 4, h);
+		if (zt_detail.value && zt_frames - zt_left < zt_detail.value)
+		{
+			/* per-entity and per-field detail, to find what made two traces differ */
+			int f;
+			fprintf (zt_file, "  e%d %08x %s\n", i, ZT_Hash ((const byte *) &ent->v, progs->entityfields * 4, 2166136261u), PR_GetString (ent->v.classname));
+			for (f = 0; f < progs->entityfields; f++)
+				fprintf (zt_file, "    f%d %08x\n", f, ((unsigned int *) &ent->v)[f]);
+		}
 	}
 	fprintf (zt_file, "%d %08x %d\n", zt_frames - zt_left, h, active);
 	if (--zt_left <= 0)
@@ -153,5 +180,6 @@ static void ZT_Compare_f (void)
 void Zero_SvTraceInit (void)
 {
 	Cmd_AddCommand ("z_svtrace", ZT_Start_f);
+	Cvar_RegisterVariable (&zt_detail);
 	Cmd_AddCommand ("z_svtrace_compare", ZT_Compare_f);
 }
