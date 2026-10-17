@@ -52,18 +52,7 @@ static const zengineapi_t	*zl_api;	/* EngineAPI handed over in the query */
 static zgameapi_t		zl_qc;		/* the QuakeC backend underneath */
 static zctx_t			*zl_ctx;
 
-typedef struct
-{
-	lua_State	*L;
-	size_t		mem, mem_peak, mem_limit;
-	int		ticks;			/* count-hook calls this frame (1 per ZL_HOOKSTEP instructions) */
-	int		tick_limit;
-	char		stop_reason[96];	/* set when a limit broke */
-	double		callback_ms, callback_ms_peak;
-	int		calls;
-} zlctx_t;
-
-#define ZL_HOOKSTEP	1000
+#include "zero_lua.h"
 
 static zlctx_t	zl;			/* the server context */
 static zentity_t zl_owned[MAX_EDICTS];	/* id this slot had when Lua took it */
@@ -194,7 +183,7 @@ static int L_log (lua_State *L)
 	}
 	luaL_addchar (&b, '\n');
 	luaL_pushresult (&b);
-	zl_api->Log (zl_ctx, 0, lua_tostring (L, -1));
+	Con_Printf ("%s", lua_tostring (L, -1));
 	return 0;
 }
 
@@ -206,9 +195,18 @@ static int L_time (lua_State *L)
 	return 1;
 }
 
+/* scripts draw from the context's own stream 0: seeded per map, saved with
+   the game, fixed while a behaviour trace records */
+static double ZL_Rand01 (void)
+{
+	uint32_t r = 0;
+	zl_api->Random (zl_ctx, 0, &r);
+	return (r >> 8) * (1.0 / 16777216.0);	/* [0, 1) */
+}
+
 static int L_random (lua_State *L)
 {
-	lua_pushnumber (L, Zero_GameRandom ());
+	lua_pushnumber (L, ZL_Rand01 ());
 	return 1;
 }
 
@@ -216,9 +214,7 @@ static int L_random (lua_State *L)
 static int L_mathrandom (lua_State *L)
 {
 	lua_Integer lo, hi;
-	double r = Zero_GameRandom ();
-	if (r >= 1.0)
-		r = 0.999999;
+	double r = ZL_Rand01 ();
 	switch (lua_gettop (L))
 	{
 	case 0:
@@ -500,6 +496,121 @@ static int L_find (lua_State *L)
 	return 1;
 }
 
+/* ---- per-player values for the client scripts (HUD etc.) ----
+   Kept here and (re)sent over the reliable channel, so a reconnect, a level
+   load or packet loss never leaves the HUD stale. Only clients that announced
+   Zero script support ("zcap") get them; others never see the command. */
+#define ZL_NETKEYS	64
+typedef struct { char key[25]; char val[129]; } zlnet_t;
+static zlnet_t	zl_net[MAX_SCOREBOARD + 1][ZL_NETKEYS];	/* [0] = everyone, [n] = client n-1 */
+static int	zl_caps[MAX_SCOREBOARD];
+
+static void ZL_NetSendOne (int cl, const zlnet_t *n)
+{
+	client_t *c = &svs.clients[cl];
+	if (!sv.active || cl >= svs.maxclients || !c->active || !(zl_caps[cl] & 1))
+		return;
+	MSG_WriteByte (&c->message, svc_stufftext);
+	MSG_WriteString (&c->message, va ("zlnet %s \"%s\"\n", n->key, n->val));
+}
+
+static void ZL_NetResend (int cl)
+{
+	int k;
+	for (k = 0; k < ZL_NETKEYS; k++)
+	{
+		if (zl_net[0][k].key[0])
+			ZL_NetSendOne (cl, &zl_net[0][k]);
+		if (zl_net[cl + 1][k].key[0])
+			ZL_NetSendOne (cl, &zl_net[cl + 1][k]);
+	}
+}
+
+/* host_cmd.c "zcap" from a connecting client */
+void ZeroLua_ClientCaps (int clientnum, int caps)
+{
+	if (clientnum < 0 || clientnum >= MAX_SCOREBOARD)
+		return;
+	zl_caps[clientnum] = caps;
+	Con_DPrintf ("client %d: zero script caps %d\n", clientnum, caps);
+	ZL_NetResend (clientnum);
+}
+
+static int L_net_set (lua_State *L)
+{
+	lua_Integer	who = luaL_checkinteger (L, 1);
+	const char	*key = luaL_checkstring (L, 2);
+	const char	*val, *p;
+	int		slot, k, freek = -1, i;
+	zlnet_t		*n;
+
+	luaL_tolstring (L, 3, NULL);
+	val = lua_tostring (L, -1);
+	for (p = key; *p; p++)
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= '0' && *p <= '9') || *p == '_'))
+			return luaL_error (L, "net_set: key must be a-z, 0-9, _");
+	if (!*key || strlen (key) > 24)
+		return luaL_error (L, "net_set: key length 1..24");
+	if (strlen (val) > 128 || strpbrk (val, "\"\n\r"))
+		return luaL_error (L, "net_set: value too long or has quotes / newlines");
+	if (who == 0)
+		slot = 0;
+	else
+	{
+		edict_t *e = Zero_EntFromId ((zentity_t) who);
+		int num = e ? NUM_FOR_EDICT (e) : 0;
+		if (num < 1 || num > svs.maxclients)
+			return luaL_error (L, "net_set: not a player (use 0 for everyone)");
+		slot = num;
+	}
+	for (k = 0; k < ZL_NETKEYS; k++)
+	{
+		if (!strcmp (zl_net[slot][k].key, key))
+			break;
+		if (!zl_net[slot][k].key[0] && freek < 0)
+			freek = k;
+	}
+	if (k == ZL_NETKEYS)
+	{
+		if (freek < 0)
+			return luaL_error (L, "net_set: more than %d keys", ZL_NETKEYS);
+		k = freek;
+	}
+	n = &zl_net[slot][k];
+	if (!strcmp (n->key, key) && !strcmp (n->val, val))
+		return 0;	/* unchanged: nothing to send */
+	q_strlcpy (n->key, key, sizeof (n->key));
+	q_strlcpy (n->val, val, sizeof (n->val));
+	if (slot)
+		ZL_NetSendOne (slot - 1, n);
+	else
+		for (i = 0; i < svs.maxclients; i++)
+			ZL_NetSendOne (i, n);
+	return 0;
+}
+
+/* player slots (1..maxclients) are stable across a savegame load, entity ids are not */
+static int L_player (lua_State *L)
+{
+	lua_Integer n = luaL_checkinteger (L, 1);
+	if (n < 1 || n > svs.maxclients)
+		lua_pushnil (L);
+	else
+		lua_pushinteger (L, (lua_Integer) Zero_EntId (EDICT_NUM (n)));
+	return 1;
+}
+
+static int L_slot (lua_State *L)
+{
+	edict_t *e = Zero_EntFromId ((zentity_t) luaL_checkinteger (L, 1));
+	int n = e ? NUM_FOR_EDICT (e) : 0;
+	if (n < 1 || n > svs.maxclients)
+		lua_pushnil (L);
+	else
+		lua_pushinteger (L, n);
+	return 1;
+}
+
 static const luaL_Reg zl_engine_funcs[] =
 {
 	{"log", L_log}, {"time", L_time}, {"random", L_random}, {"players", L_players},
@@ -507,7 +618,7 @@ static const luaL_Reg zl_engine_funcs[] =
 	{"spawn", L_spawn}, {"remove", L_remove}, {"owned", L_owned},
 	{"get", L_get}, {"set", L_set}, {"setmodel", L_setmodel}, {"setsize", L_setsize},
 	{"think", L_think}, {"on", L_on}, {"sound", L_sound}, {"centerprint", L_centerprint},
-	{"trace", L_trace}, {"find", L_find},
+	{"trace", L_trace}, {"find", L_find}, {"net_set", L_net_set}, {"player", L_player}, {"slot", L_slot},
 	{NULL, NULL}
 };
 
@@ -547,7 +658,9 @@ static int L_require (lua_State *L)
 	if (lua_getfield (L, -1, name) != LUA_TNIL)
 		return 1;
 	lua_pop (L, 1);
-	ZL_LoadScript (L, va ("scripts/server/%s.lua", name));
+	lua_getfield (L, LUA_REGISTRYINDEX, "zl_dir");
+	ZL_LoadScript (L, va ("scripts/%s/%s.lua", lua_tostring (L, -1), name));
+	lua_remove (L, -2);
 	lua_call (L, 0, 1);
 	if (lua_isnil (L, -1))
 	{
@@ -559,7 +672,7 @@ static int L_require (lua_State *L)
 	return 1;
 }
 
-static void ZL_OpenSandbox (lua_State *L)
+static void ZL_OpenSandbox (lua_State *L, const luaL_Reg *funcs, const char *dir)
 {
 	static const char *base_removed[] = {"dofile", "loadfile", "load", "collectgarbage", NULL};
 	int i;
@@ -593,8 +706,16 @@ static void ZL_OpenSandbox (lua_State *L)
 	lua_setglobal (L, "require");
 	lua_newtable (L);
 	lua_setfield (L, LUA_REGISTRYINDEX, "zl_modules");
+	lua_pushstring (L, dir);
+	lua_setfield (L, LUA_REGISTRYINDEX, "zl_dir");
 
-	luaL_newlib (L, zl_engine_funcs);
+	lua_newtable (L);
+	luaL_setfuncs (L, funcs, 0);
+	if (strcmp (dir, "server"))
+	{
+		lua_setglobal (L, "engine");
+		return;
+	}
 	lua_pushinteger (L, SOLID_NOT); lua_setfield (L, -2, "SOLID_NOT");
 	lua_pushinteger (L, SOLID_TRIGGER); lua_setfield (L, -2, "SOLID_TRIGGER");
 	lua_pushinteger (L, SOLID_BBOX); lua_setfield (L, -2, "SOLID_BBOX");
@@ -609,7 +730,7 @@ static void ZL_OpenSandbox (lua_State *L)
 	lua_setglobal (L, "engine");
 }
 
-static lua_State *ZL_NewState (zlctx_t *c, size_t mem_limit)
+static lua_State *ZL_NewStateEx (zlctx_t *c, size_t mem_limit, const luaL_Reg *funcs, const char *dir)
 {
 	lua_State *L;
 	c->mem = c->mem_peak = 0;
@@ -622,8 +743,24 @@ static lua_State *ZL_NewState (zlctx_t *c, size_t mem_limit)
 		return NULL;
 	lua_sethook (L, ZL_Hook, LUA_MASKCOUNT, ZL_HOOKSTEP);
 	lua_gc (L, LUA_GCGEN, 0, 0);
-	ZL_OpenSandbox (L);
+	ZL_OpenSandbox (L, funcs, dir);
 	return L;
+}
+
+static lua_State *ZL_NewState (zlctx_t *c, size_t mem_limit)
+{
+	return ZL_NewStateEx (c, mem_limit, zl_engine_funcs, "server");
+}
+
+/* shared with the client context (zero_cl_lua.c) */
+lua_State *ZeroLua_NewSandbox (zlctx_t *c, size_t mem_limit, const luaL_Reg *funcs, const char *dir)
+{
+	return ZL_NewStateEx (c, mem_limit, funcs, dir);
+}
+
+int ZeroLua_LoadScript (lua_State *L, const char *path)
+{
+	return ZL_LoadScript (L, path);
 }
 
 /* ------------------------------------------------------------ calling scripts */
@@ -826,18 +963,172 @@ static void LG_Shutdown (zctx_t *ctx)
 	zl_qc.Shutdown (ctx);
 }
 
+static int zl_loading;	/* a savegame is being restored: no map_start, load() later */
+static char zl_mapname[MAX_QPATH];
+
+void ZeroLua_SetLoading (int loading)
+{
+	zl_loading = loading;
+}
+
+int ZeroLua_OwnsEdict (edict_t *e)
+{
+	return zl.L && ZL_Owned (Zero_EntId (e));
+}
+
+static void ZL_CallMapHook (const char *hook)
+{
+	if (zl.L && ZL_GetHook (NULL, hook))
+	{
+		lua_pushstring (zl.L, zl_mapname);
+		ZL_PCall (1, 0);
+	}
+}
+
 static zresult_t LG_MapStart (zctx_t *ctx, const zmapdesc_t *map)
 {
 	zresult_t r;
+	memset (zl_net, 0, sizeof (zl_net));
+	memset (zl_caps, 0, sizeof (zl_caps));
+	q_strlcpy (zl_mapname, map->name, sizeof (zl_mapname));
 	ZL_Open ();				/* Lua first, so it can claim map classes */
 	r = zl_qc.MapStart (ctx, map);
-	if (zl.L && ZL_GetHook (NULL, "map_start"))
-	{
-		lua_pushstring (zl.L, map->name);
-		ZL_PCall (1, 0);
-	}
+	ZL_CallMapHook ("precache");		/* new map and restored game alike */
+	if (!zl_loading)
+		ZL_CallMapHook ("map_start");
 	ZeroLua_ResetQuota ();
 	return r;
+}
+
+/* ---- save / load ----
+   The .sav stays the classic QuakeC format: Lua-owned entities are written as
+   free slots. Beside it, <save>.zls holds the script streams and whatever
+   game.save() returned (plain data: tables, strings, numbers, booleans).
+   On load the context restarts and game.load(data) rebuilds its entities. */
+
+static const char zl_serializer[] =
+	"local seen, out = {}, {}\n"
+	"local function ser(v, depth)\n"
+	"  local t = type(v)\n"
+	"  if t == 'string' or t == 'number' then out[#out+1] = string.format('%q', v)\n"
+	"  elseif t == 'boolean' or t == 'nil' then out[#out+1] = tostring(v)\n"
+	"  elseif t == 'table' then\n"
+	"    if seen[v] then error('save: table cycle') end\n"
+	"    if depth > 16 then error('save: nested deeper than 16') end\n"
+	"    seen[v] = true\n"
+	"    out[#out+1] = '{'\n"
+	"    local keys = {}\n"
+	"    for k in pairs(v) do\n"
+	"      local kt = type(k)\n"
+	"      if kt ~= 'string' and kt ~= 'number' and kt ~= 'boolean' then error('save: key of type ' .. kt) end\n"
+	"      keys[#keys+1] = k\n"
+	"    end\n"
+	"    table.sort(keys, function(a, b) local ta, tb = type(a), type(b) if ta ~= tb then return ta < tb end if ta == 'boolean' then return (not a) and b end return a < b end)\n"
+	"    for _, k in ipairs(keys) do out[#out+1] = '['; ser(k, depth + 1); out[#out+1] = ']='; ser(v[k], depth + 1); out[#out+1] = ',' end\n"
+	"    out[#out+1] = '}'\n"
+	"    seen[v] = nil\n"
+	"  else error('save: cannot store a ' .. t) end\n"
+	"end\n"
+	"ser(..., 0)\n"
+	"return table.concat(out)\n";
+
+void ZeroLua_Save (const char *savename)
+{
+	char		path[MAX_OSPATH];
+	FILE		*f;
+	uint32_t	rng[4];
+	const char	*data = "nil";
+	lua_State	*L = zl.L;
+
+	q_snprintf (path, sizeof (path), "%s/%s", com_gamedir, savename);
+	COM_StripExtension (path, path, sizeof (path));
+	q_strlcat (path, ".zls", sizeof (path));
+	if (!L)
+	{
+		remove (path);	/* no stale script state next to a plain save */
+		return;
+	}
+	ZeroLua_ResetQuota ();
+	if (ZL_GetHook (NULL, "save"))
+	{
+		if (!ZL_PCall (0, 1))
+			return;
+		if (luaL_loadbufferx (L, zl_serializer, strlen (zl_serializer), "=serializer", "t") != LUA_OK)
+			return;
+		lua_insert (L, -2);
+		if (!ZL_PCall (1, 1))
+			return;
+		data = lua_tostring (L, -1);
+	}
+	f = fopen (path, "w");
+	if (!f)
+	{
+		Con_Printf ("ERROR: couldn't write %s\n", path);
+		lua_settop (L, 0);
+		return;
+	}
+	Zero_GameRngGet (rng);
+	fprintf (f, "ZLS 1\nrng %u %u %u %u\n%s\n", rng[0], rng[1], rng[2], rng[3], data ? data : "nil");
+	fclose (f);
+	lua_settop (L, 0);
+}
+
+void ZeroLua_AfterLoad (const char *savename)
+{
+	char		path[MAX_OSPATH];
+	char		*buf, *data;
+	long		len;
+	uint32_t	rng[4];
+	lua_State	*L;
+
+	zl_loading = 0;
+	ZL_Open ();		/* fresh context: entities from before the load are gone */
+	if (!(L = zl.L))
+		return;
+	q_snprintf (path, sizeof (path), "%s/%s", com_gamedir, savename);
+	COM_StripExtension (path, path, sizeof (path));
+	q_strlcat (path, ".zls", sizeof (path));
+	buf = (char *) COM_LoadMallocFile_TextMode_OSPath (path, &len);
+	if (!buf || strncmp (buf, "ZLS 1\n", 6) || sscanf (buf + 6, "rng %u %u %u %u", &rng[0], &rng[1], &rng[2], &rng[3]) != 4
+		|| !(data = strchr (buf + 6, '\n')))
+	{
+		/* a save without script state (made before scripts were added): start the rules fresh */
+		free (buf);
+		ZL_CallMapHook ("map_start");
+		ZeroLua_ResetQuota ();
+		return;
+	}
+	Zero_GameRngSet (rng);
+	data++;
+	ZeroLua_ResetQuota ();
+	/* the data is a plain literal; it runs with an empty environment and the quota */
+	{
+		size_t n = strlen (data);
+		char *chunk = (char *) malloc (n + 8);
+		int r;
+		memcpy (chunk, "return ", 7);
+		memcpy (chunk + 7, data, n + 1);
+		r = luaL_loadbufferx (L, chunk, n + 7, "=savegame", "t");
+		free (chunk);
+		if (r != LUA_OK)
+		{
+			free (buf);
+			ZL_Stop (va ("savegame script data is damaged: %s", lua_tostring (L, -1)));
+			return;
+		}
+	}
+	free (buf);
+	lua_newtable (L);
+	lua_setupvalue (L, -2, 1);
+	if (!ZL_PCall (0, 1))
+		return;
+	if (ZL_GetHook (NULL, "load"))
+	{
+		lua_insert (L, -2);
+		ZL_PCall (1, 0);
+	}
+	lua_settop (L, 0);
+	ZeroLua_ResetQuota ();
 }
 
 static void LG_MapEnd (zctx_t *ctx)

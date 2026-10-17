@@ -1159,10 +1159,14 @@ static void Host_Savegame_f (void)
 	ED_WriteGlobals (f);
 	for (i = 0; i < sv.num_edicts; i++)
 	{
-		ED_Write (f, EDICT_NUM(i));
+		if (ZeroLua_OwnsEdict (EDICT_NUM(i)))
+			fprintf (f, "{\n}\n");	// Zero: script entities are rebuilt by game.load()
+		else
+			ED_Write (f, EDICT_NUM(i));
 		fflush (f);
 	}
 	fclose (f);
+	ZeroLua_Save (Cmd_Argv(1));	// Zero: <save>.zls with the script state
 	Host_SyncExternalFS();
 	Con_Printf ("done.\n");
 }
@@ -1252,7 +1256,9 @@ static void Host_Loadgame_f (void)
 
 	CL_Disconnect_f ();
 
+	ZeroLua_SetLoading (1);	// Zero: scripts precache but do not start the map
 	SV_SpawnServer (mapname);
+	ZeroLua_SetLoading (0);
 
 	if (!sv.active)
 	{
@@ -1315,6 +1321,7 @@ static void Host_Loadgame_f (void)
 
 	sv.num_edicts = entnum;
 	sv.time = time;
+	Zero_GameAfterLoad (Cmd_Argv(1));	// Zero: new entity ids, script state from <save>.zls
 
 	free (start);
 	start = NULL;
@@ -1333,6 +1340,18 @@ static void Host_Loadgame_f (void)
 }
 
 //============================================================================
+
+/*
+======================
+Host_ZCap_f -- Zero: a connecting client says it runs Zero client scripts
+======================
+*/
+static void Host_ZCap_f (void)
+{
+	if (cmd_source == src_command)
+		return;		// only meaningful from a client
+	ZeroLua_ClientCaps (host_client - svs.clients, atoi (Cmd_Argv (1)));
+}
 
 /*
 ======================
@@ -2375,6 +2394,7 @@ void Host_InitCommands (void)
 	Cmd_AddCommand ("connect", Host_Connect_f);
 	Cmd_AddCommand ("reconnect", Host_Reconnect_f);
 	Cmd_AddCommand ("name", Host_Name_f);
+	Cmd_AddCommand ("zcap", Host_ZCap_f);	// Zero
 	Cmd_AddCommand ("noclip", Host_Noclip_f);
 	Cmd_AddCommand ("setpos", Host_SetPos_f); //QuakeSpasm
 

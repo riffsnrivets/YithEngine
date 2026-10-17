@@ -311,6 +311,7 @@ void Zero_Init (void)
 	Cmd_AddCommand ("z_bench", Zero_Bench_f);
 	Zero_SkelInit ();
 	R_Decals_Init ();
+	ZeroLuaCL_Init ();
 	Cmd_AddCommand ("z_benchstages", Zero_BenchStages_f);
 	Cmd_AddCommand ("z_boomtest", CL_BoomTest_f);
 }

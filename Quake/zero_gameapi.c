@@ -8,6 +8,7 @@ the active GameAPI (zg_game). See zero_gameapi.h.
   z_gameapi_selftest   negotiation + entity id checks (step 2 acceptance list)
 */
 
+#include <time.h>
 #include "quakedef.h"
 #include "zero.h"
 #include "zero_gameapi.h"
@@ -91,8 +92,37 @@ static zresult_t ZE_Random (zctx_t *ctx, uint32_t stream, uint32_t *out)
 		return ZR_LIMIT;
 	s = &ctx->rng[stream];
 	*s = *s * 1664525u + 1013904223u;	/* recordable: state lives in the context */
-	*out = *s;
+	*out = *s ^ (*s >> 15);			/* the low bits of an LCG are weak */
 	return ZR_OK;
+}
+
+/* stream seeds: per map, from the map name and a session seed (time-based in
+   play, fixed while z_svtrace records), saved with the game */
+static uint32_t zg_session_seed = 0x5A45524Fu;
+
+void Zero_GameSetSessionSeed (uint32_t seed)
+{
+	zg_session_seed = seed;
+}
+
+static void ZG_SeedStreams (const char *mapname)
+{
+	uint32_t h = 2166136261u;
+	int i;
+	for (; *mapname; mapname++)
+		h = (h ^ (byte) *mapname) * 16777619u;
+	for (i = 0; i < 4; i++)
+		zg_server_ctx.rng[i] = h ^ zg_session_seed ^ (uint32_t) (i * 0x9E3779B9u);
+}
+
+void Zero_GameRngGet (uint32_t out[4])
+{
+	memcpy (out, zg_server_ctx.rng, sizeof (zg_server_ctx.rng));
+}
+
+void Zero_GameRngSet (const uint32_t in[4])
+{
+	memcpy (zg_server_ctx.rng, in, sizeof (zg_server_ctx.rng));
 }
 
 static zresult_t ZE_Spawn (zctx_t *ctx, zentity_t *out)
@@ -526,6 +556,14 @@ zresult_t Zero_CheckEngineTable (const zapirequest_t *req, const zengineapi_t *e
 
 static qboolean zg_map_running;
 
+/* host_cmd.c, after a savegame's entities are in place: ids handed out before
+   the load must not resolve to the restored entities */
+void Zero_GameAfterLoad (const char *savename)
+{
+	ZG_NewMapGenerations ();
+	ZeroLua_AfterLoad (savename);
+}
+
 /* the server is going down or switching maps */
 void Zero_GameMapEnd (void)
 {
@@ -541,6 +579,7 @@ void Zero_GameMapStart (const char *name, const char *entities)
 	zmapdesc_t map;
 	Zero_GameMapEnd ();
 	zg_map_running = true;
+	ZG_SeedStreams (name);
 	ZG_NewMapGenerations ();
 	map.name = name;
 	map.entities = entities;
@@ -671,7 +710,7 @@ void Zero_GameAPI_Init (void)
 	zg_active = api;
 	zg_backend = "legacy-qc (progs.dat) + lua server scripts when scripts/server/main.lua exists";
 	zg_active.Init (zg_sv_ctx);
-	zg_server_ctx.rng[0] = 1; zg_server_ctx.rng[1] = 2; zg_server_ctx.rng[2] = 3; zg_server_ctx.rng[3] = 4;
+	zg_session_seed = (uint32_t) (Sys_DoubleTime () * 1000.0) ^ (uint32_t) time (NULL);
 
 	Cmd_AddCommand ("z_gameapi", ZG_Info_f);
 	Cmd_AddCommand ("z_gameapi_selftest", ZG_SelfTest_f);

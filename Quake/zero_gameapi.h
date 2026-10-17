@@ -218,6 +218,15 @@ zresult_t ZeroQC_GameQuery (const zapirequest_t *req, const zengineapi_t *engine
 /* Lua + QuakeC backend (zero_game_lua.c): QC game, Lua-owned entities and rules on top */
 zresult_t ZeroLua_GameQuery (const zapirequest_t *req, const zengineapi_t *engine, zgameapi_t *out);
 void Zero_GameMapEnd (void);
+void Zero_GameAfterLoad (const char *savename);
+void Zero_GameSetSessionSeed (uint32_t seed);
+void Zero_GameRngGet (uint32_t out[4]);
+void Zero_GameRngSet (const uint32_t in[4]);
+void ZeroLua_AfterLoad (const char *savename);
+void ZeroLua_Save (const char *savename);
+void ZeroLua_SetLoading (int loading);
+int  ZeroLua_OwnsEdict (struct edict_s *e);
+void ZeroLua_ClientCaps (int clientnum, int caps);
 void ZeroLua_Init (void);
 void ZeroLua_ResetQuota (void);
 

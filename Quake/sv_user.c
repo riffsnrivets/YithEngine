@@ -568,6 +568,8 @@ nextmsg:
 					ret = 1;
 				else if (q_strncasecmp(s, "ban", 3) == 0)
 					ret = 1;
+				else if (q_strncasecmp(s, "zcap", 4) == 0)	// Zero: client script capability
+					ret = 1;
 
 				if (ret == 1)
 					Cmd_ExecuteString (s, src_client);

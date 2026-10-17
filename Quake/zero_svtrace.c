@@ -17,6 +17,7 @@ happens. Pair it with a cfg of scripted inputs (+forward, wait, +attack ...).
 
 #include "quakedef.h"
 #include "zero.h"
+#include "zero_gameapi.h"
 
 extern cvar_t	host_framerate;
 static FILE	*zt_file;
@@ -130,6 +131,7 @@ static void ZT_Start_f (void)
 	zt_old_framerate = host_framerate.value;
 	Cvar_SetValueQuick (&host_framerate, 0.02f);	/* fixed 50 Hz simulation */
 	zt_rng = 1;
+	Zero_GameSetSessionSeed (1);	/* script streams too */
 	zt_rng_custom = true;
 	/* restart the current map so every run starts from the same state */
 	Cbuf_InsertText (va ("map %s\n", sv.name));

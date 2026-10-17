@@ -76,6 +76,7 @@ void CL_ClearState (void)
 {
 	R_Decals_Clear ();	// Zero: decals hold entity pointers into the client state
 	Zero_SkelClearCache ();	// Zero: clear per-entity skeletal pose LOD cache on map change
+	ZeroLuaCL_Close ();	// Zero: client script context ends with the connection
 	if (!sv.active)
 		Host_ClearMemory ();
 
@@ -209,6 +210,10 @@ void CL_SignonReply (void)
 		break;
 
 	case 3:
+		// Zero: this client runs client scripts. Sent after "spawn", which clears the
+		// server's reliable buffer for this client, so the values sent back survive.
+		MSG_WriteByte (&cls.message, clc_stringcmd);
+		MSG_WriteString (&cls.message, "zcap 1\n");
 		MSG_WriteByte (&cls.message, clc_stringcmd);
 		MSG_WriteString (&cls.message, "begin");
 		Cache_Report ();		// print remaining memory
@@ -216,6 +221,7 @@ void CL_SignonReply (void)
 
 	case 4:
 		SCR_EndLoadingPlaque ();		// allow normal screen updates
+		ZeroLuaCL_Open ();			// Zero: scripts/client/main.lua
 		break;
 	}
 }

@@ -1101,7 +1101,15 @@ void CL_ParseServerMessage (void)
 			break;
 
 		case svc_stufftext:
-			Cbuf_AddText (MSG_ReadString ());
+			{
+				const char *st = MSG_ReadString ();
+				// Zero: script values for the client HUD apply at once, not behind
+				// whatever is queued in the command buffer (wait loops, configs)
+				if (!strncmp (st, "zlnet ", 6) && !strchr (st, ';') && strchr (st, '\n') == st + strlen (st) - 1)
+					Cmd_ExecuteString (st, src_command);
+				else
+					Cbuf_AddText (st);
+			}
 			break;
 
 		case svc_damage:
