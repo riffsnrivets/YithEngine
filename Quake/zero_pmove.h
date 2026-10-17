@@ -19,6 +19,9 @@ typedef struct {
     int startsolid, allsolid, ent; /* -1 = world, >=0 caller entity id */
     /* Appended: 0 = BSP/world (default); 1 = non-BSP collider. Needed by FlyMove. */
     int nonbsp;
+    /* Appended (engine integration): host sets 1 when the trace reported an entity
+       (Quake trace.ent != NULL); used only for the host's impact hook. */
+    int hit;
 } zpm_trace_t;
 typedef void (*zpm_trace_fn)(void *user, const float start[3], const float mins[3],
                              const float maxs[3], const float end[3], zpm_trace_t *out);
@@ -52,6 +55,24 @@ typedef struct { float gravity, friction, edgefriction, stopspeed, maxspeed, acc
  * Do not use fast-math, reassociation or FMA contraction in either participant. */
 void zpm_move(zpm_state_t *s, const zpm_cmd_t *cmd, const zpm_params_t *p,
               zpm_trace_fn tr, zpm_contents_fn ct, void *user);
+
+/* ---- Engine (server) integration: the same code split at the points where
+   NetQuake runs QuakeC in between, with hooks where it runs touch functions. ---- */
+typedef struct {
+    /* SV_Impact point in SV_FlyMove / SV_PushEntity. Return nonzero if the mover
+       was removed (stops the move like `if (ent->free) break`). The hook may change s. */
+    int  (*impact)(void *user, zpm_state_t *s, const zpm_trace_t *t);
+    /* SV_LinkEdict (ent, true) inside SV_PushEntity (trigger touches). May change s. */
+    void (*pushed)(void *user, zpm_state_t *s);
+} zpm_host_t;
+
+/* SV_ClientThink (movement intent, angles, punch) for dt seconds; copies cmd->angles to s->angles */
+void zpm_think(zpm_state_t *s, const zpm_cmd_t *cmd, const zpm_params_t *p,
+               zpm_trace_fn tr, zpm_contents_fn ct, void *user, double dt);
+/* SV_Physics_Client movement after PreThink/CheckVelocity/RunThink: water, gravity,
+   stuck, walk/fly/noclip. Does not clamp velocity and does not advance s->time. */
+void zpm_physics(zpm_state_t *s, const zpm_params_t *p, zpm_trace_fn tr, zpm_contents_fn ct,
+                 void *user, double dt, const zpm_host_t *host);
 
 #ifdef __cplusplus
 }

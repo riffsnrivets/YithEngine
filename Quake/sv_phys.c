@@ -929,6 +929,13 @@ void SV_Physics_Client (edict_t	*ent, int num)
 	case MOVETYPE_WALK:
 		if (!SV_RunThink (ent))
 			return;
+		if (Zero_PmoveActive ())
+		{
+			Zero_PmovePhysics (ent, host_frametime);
+			if (ent->free)
+				return;
+			break;
+		}
 		if (!SV_CheckWater (ent) && ! ((int)ent->v.flags & FL_WATERJUMP) )
 			SV_AddGravity (ent);
 		SV_CheckStuck (ent);
@@ -944,13 +951,19 @@ void SV_Physics_Client (edict_t	*ent, int num)
 	case MOVETYPE_FLY:
 		if (!SV_RunThink (ent))
 			return;
-		SV_FlyMove (ent, host_frametime, NULL);
+		if (Zero_PmoveActive ())
+			Zero_PmovePhysics (ent, host_frametime);
+		else
+			SV_FlyMove (ent, host_frametime, NULL);
 		break;
 
 	case MOVETYPE_NOCLIP:
 		if (!SV_RunThink (ent))
 			return;
-		VectorMA (ent->v.origin, host_frametime, ent->v.velocity, ent->v.origin);
+		if (Zero_PmoveActive ())
+			Zero_PmovePhysics (ent, host_frametime);
+		else
+			VectorMA (ent->v.origin, host_frametime, ent->v.velocity, ent->v.origin);
 		break;
 
 	default:

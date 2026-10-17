@@ -86,6 +86,11 @@ void		ZeroLuaCL_Open (void);
 void		ZeroLuaCL_Close (void);
 void		ZeroLuaCL_Draw (void);
 void		Zero_GameMapEnd (void);
+/* zero_pmove_sv.c: player movement through zero_pmove (shared with client prediction) */
+void		Zero_PmoveInit (void);
+qboolean	Zero_PmoveActive (void);
+void		Zero_PmoveClientThink (void);
+void		Zero_PmovePhysics (struct edict_s *ent, double dt);
 /* zero_skel_sv.c: skeletal pose on the server (hitboxes, attachments) */
 void Zero_SkelSvReset (void);
 

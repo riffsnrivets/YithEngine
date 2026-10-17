@@ -11,6 +11,7 @@ typedef float vec3[3];
 typedef struct {
     zpm_state_t *s; const zpm_cmd_t *cmd; const zpm_params_t *p;
     zpm_trace_fn tr; zpm_contents_fn ct; void *user; double dt;
+    const zpm_host_t *host;
 } move_t;
 #define DOT(a,b) ((a)[0]*(b)[0]+(a)[1]*(b)[1]+(a)[2]*(b)[2])
 static void copy(const float *a,float *b) { memcpy(b,a,3*sizeof(float)); }
@@ -73,6 +74,7 @@ static int fly_move(move_t *m,float time,zpm_trace_t *steptrace)
             if(!t.nonbsp) { s->flags|=ZPM_FL_ONGROUND; s->groundent=t.ent; }
         }
         if(!t.normal[2]) { blocked|=2; if(steptrace) *steptrace=t; }
+        if(m->host && m->host->impact && m->host->impact(m->user,s,&t)) break; /* SV_Impact; ent->free */
         time_left-=time_left*t.fraction;
         if(numplanes>=5) { clear(s->velocity); return 3; }
         copy(t.normal,planes[numplanes]); numplanes++;
@@ -95,7 +97,12 @@ static zpm_trace_t push_entity(move_t *m,const float *push)
 {
     vec3 end; int i; zpm_trace_t t;
     for(i=0;i<3;i++) end[i]=m->s->origin[i]+push[i];
-    t=trace(m,m->s->origin,m->s->mins,m->s->maxs,end); copy(t.endpos,m->s->origin); return t;
+    t=trace(m,m->s->origin,m->s->mins,m->s->maxs,end); copy(t.endpos,m->s->origin);
+    if(m->host) { /* SV_LinkEdict (ent, true); if (trace.ent) SV_Impact */
+        if(m->host->pushed) m->host->pushed(m->user,m->s);
+        if(t.hit && m->host->impact) (void)m->host->impact(m->user,m->s,&t);
+    }
+    return t;
 }
 /* sv_phys.c:627..664 SV_CheckStuck. Preserve oldorigin fallback and z/x/y search. */
 static int position_solid(move_t *m)
@@ -201,7 +208,8 @@ static void accelerate(move_t *m,float wishspeed,const float *wishdir)
 static void air_accelerate(move_t *m,float wishspeed,float *wishvel)
 {
     float wishspd=normalize(wishvel),currentspeed,addspeed,accelspeed; int i;
-    if(wishspd>30) wishspd=30; currentspeed=DOT(m->s->velocity,wishvel);
+    if(wishspd>30) wishspd=30;
+    currentspeed=DOT(m->s->velocity,wishvel);
     addspeed=wishspd-currentspeed; if(addspeed<=0) return;
     accelspeed=(float)(m->p->accelerate*wishspeed*m->dt); if(accelspeed>addspeed) accelspeed=addspeed;
     for(i=0;i<3;i++) m->s->velocity[i]+=accelspeed*wishvel[i];
@@ -294,10 +302,40 @@ static int valid(const zpm_state_t *s,const zpm_cmd_t *c,const zpm_params_t *p)
     for(i=0;i<3;i++) if(!isfinite(c->angles[i])) return 0;
     return s->movetype==ZPM_MOVETYPE_WALK || s->movetype==ZPM_MOVETYPE_FLY || s->movetype==ZPM_MOVETYPE_NOCLIP || s->movetype==ZPM_MOVETYPE_NONE;
 }
+static void physics(move_t *m)
+{
+    zpm_state_t *s=m->s;
+    switch(s->movetype) {
+    case ZPM_MOVETYPE_WALK:
+        if(!check_water(m) && !(s->flags&ZPM_FL_WATERJUMP)) s->velocity[2]=(float)(s->velocity[2]-m->p->gravity*m->dt);
+        check_stuck(m); walk_move(m); break;
+    case ZPM_MOVETYPE_FLY: (void)fly_move(m,(float)m->dt,NULL); break;
+    case ZPM_MOVETYPE_NOCLIP: ma(s->origin,(float)m->dt,s->velocity,s->origin); break;
+    default: break;
+    }
+}
+void zpm_think(zpm_state_t *s,const zpm_cmd_t *cmd,const zpm_params_t *p,zpm_trace_fn tr,zpm_contents_fn ct,void *user,double dt)
+{
+    move_t m;
+    if(!s||!cmd||!p||!tr||!ct) return;
+    memset(&m,0,sizeof(m));
+    m.s=s; m.cmd=cmd; m.p=p; m.tr=tr; m.ct=ct; m.user=user; m.dt=dt;
+    copy(cmd->angles,s->angles);
+    client_think(&m);
+}
+void zpm_physics(zpm_state_t *s,const zpm_params_t *p,zpm_trace_fn tr,zpm_contents_fn ct,void *user,double dt,const zpm_host_t *host)
+{
+    move_t m;
+    if(!s||!p||!tr||!ct) return;
+    memset(&m,0,sizeof(m));
+    m.s=s; m.p=p; m.tr=tr; m.ct=ct; m.user=user; m.dt=dt; m.host=host;
+    physics(&m);
+}
 void zpm_move(zpm_state_t *s,const zpm_cmd_t *cmd,const zpm_params_t *p,zpm_trace_fn tr,zpm_contents_fn ct,void *user)
 {
     move_t m; int i;
     if(!s||!cmd||!p||!tr||!ct||!valid(s,cmd,p)) return;
+    memset(&m,0,sizeof(m));
     m.s=s; m.cmd=cmd; m.p=p; m.tr=tr; m.ct=ct; m.user=user; m.dt=cmd->msec/1000.0;
     copy(cmd->angles,s->angles);
     client_think(&m); player_jump(&m);
@@ -307,13 +345,6 @@ void zpm_move(zpm_state_t *s,const zpm_cmd_t *cmd,const zpm_params_t *p,zpm_trac
         if(!isfinite(s->velocity[i])) s->velocity[i]=0;
         if(s->velocity[i]>2000) s->velocity[i]=2000; else if(s->velocity[i]<-2000) s->velocity[i]=-2000;
     }
-    switch(s->movetype) {
-    case ZPM_MOVETYPE_WALK:
-        if(!check_water(&m) && !(s->flags&ZPM_FL_WATERJUMP)) s->velocity[2]=(float)(s->velocity[2]-p->gravity*m.dt);
-        check_stuck(&m); walk_move(&m); break;
-    case ZPM_MOVETYPE_FLY: (void)fly_move(&m,(float)m.dt,NULL); break;
-    case ZPM_MOVETYPE_NOCLIP: ma(s->origin,(float)m.dt,s->velocity,s->origin); break;
-    default: break;
-    }
+    physics(&m);
     s->time+=m.dt;
 }

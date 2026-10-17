@@ -866,6 +866,7 @@ void Host_Init (void)
 	Zero_SvTraceInit ();	// Zero: server-side tools, also on dedicated servers
 	Zero_GameAPI_Init ();
 	Zero_PhysInit ();
+	Zero_PmoveInit ();
 
 	Con_Printf ("Exe: " __TIME__ " " __DATE__ "\n");
 	Con_Printf ("%4.1f megabyte heap\n", host_parms->memsize/ (1024*1024.0));

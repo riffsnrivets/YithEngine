@@ -59,6 +59,7 @@ do_strip=
 else
 DFLAGS += -DNDEBUG
 CFLAGS += -O2
+CFLAGS += -ffp-contract=off
 #CFLAGS += -fno-asynchronous-unwind-tables
 CFLAGS += $(call check_gcc,-fweb,)
 CFLAGS += $(call check_gcc,-frename-registers,)
@@ -206,7 +207,7 @@ GLOBJS = \
 	gl_rmain.o \
 	gl_fog.o \
 	gl_rmisc.o \
-	r_part.o zero_quality.o zero_bench.o zero_profile.o r_skel.o zero_skel.o r_decal.o zero_svtrace.o zero_gameapi.o zero_game_qc.o zero_game_lua.o zero_cl_lua.o zero_phys.o zero_phys_sv.o zero_skel_sv.o zero_lua_core.o \
+	r_part.o zero_quality.o zero_bench.o zero_profile.o r_skel.o zero_skel.o r_decal.o zero_svtrace.o zero_gameapi.o zero_game_qc.o zero_game_lua.o zero_cl_lua.o zero_phys.o zero_phys_sv.o zero_skel_sv.o zero_pmove.o zero_pred.o zero_pmove_sv.o zero_lua_core.o \
 	r_world.o \
 	gl_screen.o \
 	gl_sky.o \

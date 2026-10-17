@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_user.c -- server code for moving users
 
 #include "quakedef.h"
+#include "zero.h"
 
 edict_t	*sv_player;
 
@@ -381,6 +382,11 @@ void SV_ClientThink (void)
 {
 	vec3_t		v_angle;
 
+	if (Zero_PmoveActive ())
+	{
+		Zero_PmoveClientThink ();	/* same code the client predicts with */
+		return;
+	}
 	if (sv_player->v.movetype == MOVETYPE_NONE)
 		return;
 
