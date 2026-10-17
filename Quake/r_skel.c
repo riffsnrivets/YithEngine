@@ -1907,6 +1907,8 @@ z_ragdoll 0/1, z_ragdoll_max (simultaneous ragdolls, default 6)
 
 cvar_t	z_ragdoll = {"z_ragdoll", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_ragdoll_max = {"z_ragdoll_max", "6", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_ragdoll_tone = {"z_ragdoll_tone", "0.12", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* muscle pull at the hand-off, per substep */
+cvar_t	z_ragdoll_relax = {"z_ragdoll_relax", "0.8", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};	/* seconds for the muscles to let go */
 cvar_t	z_ragdoll_dbg = {"z_ragdoll_dbg", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
 
 #define ZR_MAXINST	8
@@ -1929,6 +1931,8 @@ typedef struct
 	int		body[ZSKEL_MAXRAG];
 	float		offset[ZSKEL_MAXRAG][12];	/* bone from body */
 	short		partof[ZSKEL_MAXBONES];		/* bone -> part, -1 = follows its parent */
+	short		jparent[ZSKEL_MAXRAG];		/* part -> parent part, -1 = root */
+	float		invoff[ZSKEL_MAXRAG][12];	/* body from bone */
 	float		(*local)[12];			/* frozen parent-space matrices, numjoints */
 	float		(*world0)[12];			/* pose at the moment of death, numjoints */
 } zrinst_t;
@@ -1939,6 +1943,46 @@ static zphys_world_t	*zr_world;
 static void		*zr_mem;
 static double		zr_time, zr_acc;
 static float		zr_wbuf[ZSKEL_MAXBONES][12];
+static float		zr_amodel[ZSKEL_MAXBONES][12], zr_askin[ZSKEL_MAXBONES][12];	/* death animation pose */
+
+static void ZR_MatQuat (const float m[12], float q[4])
+{
+	float tr = m[0] + m[5] + m[10], s;
+	if (tr > 0)
+	{
+		s = sqrtf (tr + 1.0f) * 2;
+		q[3] = 0.25f * s; q[0] = (m[9] - m[6]) / s; q[1] = (m[2] - m[8]) / s; q[2] = (m[4] - m[1]) / s;
+	}
+	else if (m[0] > m[5] && m[0] > m[10])
+	{
+		s = sqrtf (1.0f + m[0] - m[5] - m[10]) * 2;
+		q[3] = (m[9] - m[6]) / s; q[0] = 0.25f * s; q[1] = (m[1] + m[4]) / s; q[2] = (m[2] + m[8]) / s;
+	}
+	else if (m[5] > m[10])
+	{
+		s = sqrtf (1.0f + m[5] - m[0] - m[10]) * 2;
+		q[3] = (m[2] - m[8]) / s; q[0] = (m[1] + m[4]) / s; q[1] = 0.25f * s; q[2] = (m[6] + m[9]) / s;
+	}
+	else
+	{
+		s = sqrtf (1.0f + m[10] - m[0] - m[5]) * 2;
+		q[3] = (m[4] - m[1]) / s; q[0] = (m[2] + m[8]) / s; q[1] = (m[6] + m[9]) / s; q[2] = 0.25f * s;
+	}
+	s = sqrtf (q[0]*q[0] + q[1]*q[1] + q[2]*q[2] + q[3]*q[3]);
+	q[0] /= s; q[1] /= s; q[2] /= s; q[3] /= s;
+}
+
+/* when the death animation hands over: a "ragdoll" event in the sequence, else
+   40% of it (at most 0.8 s) -- the hit and the buckling knees stay animated */
+static double ZR_HandoffTime (const zskel_t *sk, int seq)
+{
+	const zskelanim_t *a = &sk->anims[seq];
+	int i;
+	for (i = 0; i < sk->numevents; i++)
+		if (sk->events[i].seq == seq && !strcmp (sk->events[i].name, "ragdoll"))
+			return sk->events[i].frame / (a->fps > 0 ? a->fps : 15);
+	return q_min (0.8, 0.4 * a->num / (a->fps > 0 ? a->fps : 15));
+}
 
 static void ZR_Trace (void *user, const float start[3], const float end[3], zphys_hit_t *out)
 {
@@ -2156,13 +2200,16 @@ static zrinst_t *ZR_Create (entity_t *e, zskel_t *sk, float (*model)[12])
 		}
 		ZS_Invert (B0, inv);
 		ZS_Mul (inv, r->world0[b], r->offset[p]);
+		ZS_Invert (r->offset[p], r->invoff[p]);
 		r->partof[b] = p;
+		r->jparent[p] = -1;
 
 		/* joint to the nearest ancestor that is a part */
 		for (par = sk->joints[b].parent; par >= 0 && r->partof[par] < 0; par = sk->joints[par].parent)
 			;
 		if (par >= 0)
 		{
+			r->jparent[p] = r->partof[par];
 			if (ZR_IsHinge (rg) && !((int) z_ragdoll_dbg.value & 1))
 			{
 				/* elbows and knees: one bending axis, perpendicular to the limb and to the
@@ -2186,34 +2233,68 @@ static zrinst_t *ZR_Create (entity_t *e, zskel_t *sk, float (*model)[12])
 		}
 	}
 
-	/* the way it died: a shove for the dying direction, plus how it was moving */
+	/* carry on the motion the animation had: pose a moment earlier -> body velocities */
 	{
-		float	push = !strcmp (act, "ACT_DIEBACKWARD") ? -1.0f : !strcmp (act, "ACT_DIEFORWARD") ? 1.0f : -0.5f;
-		float	v[3], imp[3];
-		VectorSubtract (e->msg_origins[0], e->msg_origins[1], v);
+		const float	dt = 1.0f / 30.0f;
+		double		t = cl.time - e->z_skel_start;
+		float		ent_v[3];
+		ZS_EvalPoseAtTime (e, sk, q_max (0.0, t - dt), 1.0f, zr_amodel, zr_askin);
+		VectorSubtract (e->msg_origins[0], e->msg_origins[1], ent_v);
 		if (cl.mtime[0] - cl.mtime[1] > 0.001)
-			VectorScale (v, 1.0f / (float) (cl.mtime[0] - cl.mtime[1]), v);
-		if (VectorLength (v) > 600)
-			ZR_SET (v, 0, 0, 0);
+			VectorScale (ent_v, 1.0f / (float) (cl.mtime[0] - cl.mtime[1]), ent_v);
+		if (VectorLength (ent_v) > 600)
+			ZR_SET (ent_v, 0, 0, 0);
 		for (p = 0; p < r->numparts; p++)
 		{
-			float vel[3];
-			VectorCopy (v, vel);
-			zphys_set_velocity (zr_world, r->body[p], vel, NULL);
+			int	b = sk->rag[p].bone;
+			float	Wp[12], Bp[12], Bn[12], qp[4], qn[4], c[4], dq[4], v[3], w[3];
+			ZS_Mul (E, zr_amodel[b], Wp);
+			ZS_Mul (Wp, r->invoff[p], Bp);
+			ZS_Mul (r->world0[b], r->invoff[p], Bn);
+			v[0] = (Bn[3] - Bp[3]) / dt + ent_v[0];
+			v[1] = (Bn[7] - Bp[7]) / dt + ent_v[1];
+			v[2] = (Bn[11] - Bp[11]) / dt + ent_v[2];
+			ZR_MatQuat (Bp, qp);
+			ZR_MatQuat (Bn, qn);
+			c[0] = -qp[0]; c[1] = -qp[1]; c[2] = -qp[2]; c[3] = qp[3];
+			ZS_QuatMul (qn, c, dq);
+			if (dq[3] < 0) { dq[0] = -dq[0]; dq[1] = -dq[1]; dq[2] = -dq[2]; }
+			w[0] = 2 * dq[0] / dt; w[1] = 2 * dq[1] / dt; w[2] = 2 * dq[2] / dt;
+			if (VectorLength (v) > 800) VectorScale (v, 800 / VectorLength (v), v);
+			if (VectorLength (w) > 20) VectorScale (w, 20 / VectorLength (w), w);
+			zphys_set_velocity (zr_world, r->body[p], v, w);
 		}
-		for (p = 0; p < r->numparts; p++)
-		{
-			float cpos[3], cq[4], mass = sk->rag[p].mass;
-			int b = sk->rag[p].bone;
-			/* upper body takes the hit */
-			if (r->world0[b][11] - E[11] < 30)
-				continue;
-			zphys_get_body (zr_world, r->body[p], cpos, cq, NULL);
-			VectorScale (fwd, push * 140.0f * mass, imp);
-			zphys_apply_impulse (zr_world, r->body[p], imp, cpos);
-		}
+		(void) act;
+		(void) fwd;
 	}
 	return r;
+}
+
+/* muscles: every joint pulls towards the death animation's pose at this moment
+   (its last frame once it is over), strongly at the hand-off, then letting go */
+static void ZR_Muscles (zrinst_t *r, entity_t *e, zskel_t *sk)
+{
+	double	t = cl.time - e->z_skel_start, since = cl.time - r->born;
+	float	tone = z_ragdoll_tone.value * expf (-(float) since / q_max (0.05f, z_ragdoll_relax.value)) + 0.004f;
+	int	p;
+	ZS_EvalPoseAtTime (e, sk, t, 1.0f, zr_amodel, zr_askin);
+	for (p = 0; p < r->numparts; p++)
+	{
+		int	pp = r->jparent[p], j;
+		float	A[12], B[12], qa[4], qb[4], c[4], rel[4];
+		if (pp < 0)
+			continue;
+		j = zphys_find_joint (zr_world, r->body[pp], r->body[p]);
+		if (j < 0)
+			continue;
+		ZS_Mul (zr_amodel[sk->rag[pp].bone], r->invoff[pp], A);
+		ZS_Mul (zr_amodel[sk->rag[p].bone], r->invoff[p], B);
+		ZR_MatQuat (A, qa);
+		ZR_MatQuat (B, qb);
+		c[0] = -qa[0]; c[1] = -qa[1]; c[2] = -qa[2]; c[3] = qa[3];
+		ZS_QuatMul (c, qb, rel);
+		zphys_joint_drive (zr_world, j, rel, tone, 2.5f);	/* joint friction stays */
+	}
 }
 
 static void ZR_StepWorld (void)
@@ -2264,9 +2345,12 @@ static qboolean ZR_Pose (entity_t *e, zskel_t *sk, float (*model)[12], float (*s
 			if (zr_inst[i].ent && cl.time - zr_inst[i].seen > 1.0)
 				ZR_Free (&zr_inst[i]);
 	}
+	if (!r && cl.time - e->z_skel_start < ZR_HandoffTime (sk, e->z_skel_seq))
+		return false;		/* the start of the death is still animated */
 	if (!r && !(r = ZR_Create (e, sk, model)))
 		return false;
 	r->seen = cl.time;
+	ZR_Muscles (r, e, sk);
 
 	ZR_EntityMatrix (e, E);
 	if (!ZS_Invert (E, invE))
@@ -2482,6 +2566,21 @@ static void ZS_Test_f (void)
 	VectorNormalize (fwd);
 	VectorMA (r_refdef.vieworg, 96, fwd, zs_test_ent.origin);
 	zs_test_ent.origin[2] -= 22;	/* roughly floor level for a standing player */
+	if (cl.worldmodel)
+	{
+		/* stand it on the floor below that point (models have their origin at the feet) */
+		trace_t	tr;
+		vec3_t	down;
+		memset (&tr, 0, sizeof (tr));
+		tr.fraction = 1;
+		tr.allsolid = true;
+		VectorCopy (zs_test_ent.origin, down);
+		down[2] -= 512;
+		VectorCopy (down, tr.endpos);
+		SV_RecursiveHullCheck (&cl.worldmodel->hulls[0], 0, 0, 1, zs_test_ent.origin, down, &tr);
+		if (!tr.startsolid && tr.fraction < 1 && m->type == mod_skel)
+			VectorCopy (tr.endpos, zs_test_ent.origin);
+	}
 	zs_test_ent.angles[1] = cl.viewangles[1] + 180;
 	zs_test_on = true;
 	if (m->type == mod_skel)
@@ -2870,6 +2969,8 @@ void Zero_SkelInit (void)
 	Cvar_RegisterVariable (&z_ragdoll);
 	Cvar_RegisterVariable (&z_ragdoll_max);
 	Cvar_RegisterVariable (&z_ragdoll_dbg);
+	Cvar_RegisterVariable (&z_ragdoll_tone);
+	Cvar_RegisterVariable (&z_ragdoll_relax);
 	Cmd_AddCommand ("z_ragdollinfo", ZR_Info_f);
 	Cmd_AddCommand ("z_skelbench", ZS_Bench_f);
 }

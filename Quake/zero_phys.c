@@ -64,6 +64,8 @@ typedef struct
 	float	aa[3], ab[3];		/* twist axis in body space */
 	float	ba[3], bb[3];		/* reference perpendicular in body space */
 	float	swing, tmin, tmax;	/* radians; swing < 0 = free; tmin > tmax = free */
+	float	target[4];		/* drive: wanted conj(qa) * qb */
+	float	drive, damping;
 } zp_joint_t;
 
 struct zphys_world_s
@@ -967,6 +969,69 @@ static void zp_solve_joint (zphys_world_t *w, zp_joint_t *j)
 			}
 		}
 	}
+	/* muscle: rotate B towards qa * target (A takes its share of the reaction) */
+	if (j->drive > 0)
+	{
+		float want[4], c[4], dq[4], s2, th;
+		q_mul (A->q, j->target, want);
+		c[0] = -B->q[0]; c[1] = -B->q[1]; c[2] = -B->q[2]; c[3] = B->q[3];
+		q_mul (want, c, dq);
+		if (dq[3] < 0) { dq[0] = -dq[0]; dq[1] = -dq[1]; dq[2] = -dq[2]; dq[3] = -dq[3]; }
+		s2 = sqrtf (dq[0]*dq[0] + dq[1]*dq[1] + dq[2]*dq[2]);
+		if (s2 > 1e-5f)
+		{
+			th = 2.0f * atan2f (s2, dq[3]);
+			v_scale (dq, 1.0f / s2, n);
+			apply_rot (A, B, n, -th * j->drive);
+		}
+	}
+}
+
+/* joint friction: relative spin decays (velocity level, after the substep) */
+static void zp_joint_damping (zphys_world_t *w, zp_joint_t *j, float h)
+{
+	zp_body_t	*A = &w->bodies[j->a], *B = &w->bodies[j->b];
+	float		rel[3], n[3], len, wa, wb, k, p, t[3], u[3];
+	if (j->damping <= 0 || (A->sleeping && B->sleeping))
+		return;
+	v_sub (B->w, A->w, rel);
+	len = v_len (rel);
+	if (len < 1e-5f)
+		return;
+	v_scale (rel, 1.0f / len, n);
+	wa = b_wrot (A, n);
+	wb = b_wrot (B, n);
+	if (wa + wb < 1e-12f)
+		return;
+	k = 1.0f - expf (-j->damping * h);
+	p = len * k / (wa + wb);
+	v_scale (n, p, t);
+	if (wa > 0) { b_invI_mul (A, t, u); v_add (A->w, u, A->w); }
+	if (wb > 0) { b_invI_mul (B, t, u); v_sub (B->w, u, B->w); }
+}
+
+int zphys_find_joint (const zphys_world_t *w, int a, int b)
+{
+	int i;
+	for (i = 0; w && i < w->numjoints; i++)
+		if (w->joints[i].a == a && w->joints[i].b == b)
+			return i;
+	return -1;
+}
+
+void zphys_joint_drive (zphys_world_t *w, int joint, const float rel_quat[4], float strength, float damping)
+{
+	zp_joint_t *j;
+	if (!w || joint < 0 || joint >= w->numjoints)
+		return;
+	j = &w->joints[joint];
+	if (rel_quat)
+	{
+		memcpy (j->target, rel_quat, sizeof (j->target));
+		q_norm (j->target);
+	}
+	j->drive = strength < 0 ? 0 : strength > 1 ? 1 : strength;
+	j->damping = damping < 0 ? 0 : damping;
 }
 
 /* ------------------------------------------------------------ step */
@@ -1072,6 +1137,8 @@ void zphys_step (zphys_world_t *w, float dt)
 			v_scale (b->w, ad, b->w);
 		}
 		zp_contact_velocities (w);
+		for (i = 0; i < w->numjoints; i++)
+			zp_joint_damping (w, &w->joints[i], h);
 	}
 
 	/* sleeping, per island */

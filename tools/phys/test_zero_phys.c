@@ -380,6 +380,31 @@ int main (void)
 		check ("6b. 64 bodies + 56 joints: avg step under 0.75 ms (shared CPU, noisy)", total / 60 < 0.75, buf);
 	}
 
+	/* 7. muscle drive holds an arm up against gravity; without it the arm hangs */
+	{
+		float sag[2];
+		for (s = 0; s < 2; s++)
+		{
+			fakeworld_t none = {{{{0,0,1},-100000}}, 1};
+			float base[3] = {0, 0, 200}, size[3] = {4, 0, 0}, p0[3] = {0, 0, 200}, p1[3] = {40, 0, 200}, ax[3] = {1, 0, 0}, ident[4] = {0, 0, 0, 1}, p[3];
+			int a, b, j;
+			w = new_world (4, 4, &mem, &none);
+			a = zphys_add_body (w, ZPHYS_SPHERE, size, 0, base, q_ident);
+			b = capsule_between (w, p0, p1, 3, 3);
+			zphys_add_joint (w, a, b, p0, ax, -1, 1, -1);
+			j = zphys_find_joint (w, a, b);
+			if (s == 0)
+				zphys_joint_drive (w, j, ident, 0.25f, 6.0f);
+			for (i = 0; i < 180; i++)
+				zphys_step (w, dt);
+			zphys_get_body (w, b, p, NULL, NULL);
+			sag[s] = 200 - p[2];
+			free (mem);
+		}
+		snprintf (buf, sizeof buf, "arm centre sags %.1f units with muscle, %.1f without", sag[0], sag[1]);
+		check ("7. joint drive (muscle tone) holds a pose against gravity", sag[0] < 6 && sag[1] > 15, buf);
+	}
+
 	printf ("zero_phys: %d passed, %d failed\n", passes, fails);
 	return fails ? 1 : 0;
 }

@@ -65,6 +65,12 @@ void	zphys_set_velocity (zphys_world_t *w, int body, const float vel[3], const f
 int	zphys_add_joint (zphys_world_t *w, int a, int b, const float anchor_world[3],
 		const float twist_axis_world[3], float swing_deg, float twist_min_deg, float twist_max_deg);
 
+/* muscle: pull body b towards rel_quat (b's rotation expressed in a's frame,
+   i.e. conj(qa) * qb) by `strength` of the error per substep (0 = off, 1 = rigid),
+   and damp their relative spin by `damping` per second. */
+int	zphys_find_joint (const zphys_world_t *w, int a, int b);
+void	zphys_joint_drive (zphys_world_t *w, int joint, const float rel_quat[4], float strength, float damping);
+
 void	zphys_apply_impulse (zphys_world_t *w, int body, const float impulse[3], const float at_world[3]);
 void	zphys_wake (zphys_world_t *w, int body);
 
