@@ -46,6 +46,23 @@ Olaylar: `damage(self, saldiran, miktar, hit)`, `die(self, saldiran, hit)`, `use
 4/5 kollar, 6/7 bacaklar; 0 = bilinmiyor/sıçrama hasarı), part: kemik adı, dir: atışın yönü
 (ölüm yönü için). Vuruş tespiti sunucuda modelin o anki pozuyla yapılır.
 
+### Oyuncu silahları (0.6.3)
+| Fonksiyon | Ne yapar |
+|---|---|
+| `claim_weapons(true)` | QuakeC silah kodu artık ateş tuşunu ve impulse'ları görmez; `game.player_input` görür |
+| `aim(oyuncu)` → `{origin, forward, right, up}` | göz konumu ve bakış vektörleri |
+| `fire_bullets(oyuncu, {count, spread={x,y}, range, damage, from, dir, on_hit})` → isabetler | anlık atış, gecikme telafili; aynı hedefe isabetler tek hasarda toplanır; dünyada kurşun izi, canlıda kan. `on_hit(hit)` bir sayı dönerse o isabetin hasarı o olur (kafa çarpanı vb.) |
+| `melee(oyuncu, menzil, hasar)` → isabet ya da nil | tek iz (balta) |
+| `viewmodel(oyuncu, "models/v_x.iqm")` | birinci şahıs modeli (precache şart; "" = yok) |
+| `viewanim(oyuncu, ad|indeks, baştan)` → indeks | birinci şahıs sekansı; `baştan` = aynı sekans yeniden (her atış) |
+| `viewanim_info(oyuncu)` → `{name, time, duration, done}` | |
+| `view_kick(oyuncu, derece)` | geri tepme (namlu yukarı) |
+
+Kanca: `game.player_input(oyuncu, {attack, attack_pressed, impulse, dt, time})` — her oyuncu komutunda
+(tahminli istemcide komut başına ~8–14 ms, değilse kare başına). `true` dönerse impulse alınmış sayılır;
+dönmezse impulse QuakeC'ye gider (hileler: impulse 9, 255 …).
+İsabet tablosu: `{ent (dünya ise yok), point, normal, group, part}`.
+
 ## İstemci betiği — `scripts/client/main.lua`
 Sadece sunum: sunucudan gelen değerleri ve oyuncu istatistiklerini okur, çizer; oyunu değiştiremez.
 | Kanca | Ne zaman |

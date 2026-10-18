@@ -868,12 +868,21 @@ void R_DrawViewModel (void)
 	if (!currententity->model)
 		return;
 
+	// hack the depth range to prevent view model from poking into walls
+	if (currententity->model->type == mod_skel)	// Zero: skeletal view model
+	{
+		glDepthRange (0, 0.3);
+		R_DrawSkelModel (currententity);
+		glDepthRange (0, 1);
+		R_SetRenderMode (kRenderNormal);
+		return;
+	}
+
 	//johnfitz -- this fixes a crash
 	if (currententity->model->type != mod_alias)
 		return;
 	//johnfitz
 
-	// hack the depth range to prevent view model from poking into walls
 	glDepthRange (0, 0.3);
 	R_DrawAliasModel (currententity);
 	glDepthRange (0, 1);

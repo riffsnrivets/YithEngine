@@ -316,6 +316,7 @@ static void ZPS_RunCommand (int clientnum, const zpm_cmd_t *c, int impulse, doub
 	if (!ent->free)
 	{
 		SV_LinkEdict (ent, true);
+		ZeroLua_PlayerInput (ent, dt);	/* Lua weapons, if the script took them over */
 		pr_global_struct->time = sv.time;
 		pr_global_struct->self = EDICT_TO_PROG (ent);
 		ZG_Event (ZEV_PLAYER_POSTTHINK, ent, NULL);

@@ -882,6 +882,17 @@ void V_CalcRefdef (void)
 
 	view->model = cl.model_precache[cl.stats[STAT_WEAPON]];
 	view->frame = cl.stats[STAT_WEAPONFRAME];
+	if (view->model && view->model->type == mod_skel)
+	{
+		/* Zero: skeletal view model -- low 7 bits are the sequence, bit 7 flips when
+		   the same sequence is started again (another shot), which restarts it */
+		static int last_wf = -1;
+		int wf = cl.stats[STAT_WEAPONFRAME];
+		view->frame = wf & 127;
+		if (last_wf >= 0 && wf != last_wf && (wf & 127) == (last_wf & 127))
+			view->z_skel_seq = -1;
+		last_wf = wf;
+	}
 	view->colormap = vid.colormap;
 	view->scale = ENTSCALE_DEFAULT;
 

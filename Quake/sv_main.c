@@ -1045,6 +1045,7 @@ qboolean SV_SendClientDatagram (client_t *client)
 	MSG_WriteFloat (&msg, sv.time);
 
 // add the client specific data to the datagram
+	ZeroLua_ApplyViewModel (client->edict);	// Zero: Lua weapons' view model
 	SV_WriteClientdataToMessage (client->edict, &msg);
 	Zero_PmoveWriteSnapshot (client, &msg);	// Zero: movement state for client prediction
 

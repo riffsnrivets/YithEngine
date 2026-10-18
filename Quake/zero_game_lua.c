@@ -40,6 +40,7 @@ Script interface (all ids are integers; vectors are {x, y, z}):
 
 #include "quakedef.h"
 #include "zero.h"
+#include "zero_skel.h"
 #include "zero_gameapi.h"
 #include "lua54/lua.h"
 #include "lua54/lauxlib.h"
@@ -960,6 +961,404 @@ void Zero_QCMarkerCall (int func)
 		lua_settop (zl.L, top);
 }
 
+/* ---- player weapons in Lua (0.6.3) ----
+   engine.claim_weapons(true): the attack button and impulses no longer reach the
+   QuakeC weapon code; game.player_input(player, input) gets them once per player
+   command instead (zero_pmove_sv.c / sv_phys.c call ZeroLua_PlayerInput before
+   PlayerPostThink). The view model and its sequence are then the script's. */
+
+trace_t Zero_LagCompTrace (vec3_t v1, vec3_t v2, int nomonsters, edict_t *passent);
+zskel_model_t *Zero_SkelLibModel (qmodel_t *m);
+void Zero_SkelSvOverrideClear (edict_t *e);
+
+static qboolean ZL_GetHook (const char *table, const char *name);
+static qboolean	zl_claimed;
+typedef struct
+{
+	qboolean	prev_attack;
+	char		vmodel[MAX_QPATH];
+	int		vseq, vtoggle;
+	double		vstart, vdur;
+	qboolean	vloop, vset;
+} zl_weapon_t;
+static zl_weapon_t	zl_wp[MAX_SCOREBOARD];
+
+static int ZL_PlayerSlot (edict_t *e)
+{
+	int n = NUM_FOR_EDICT (e) - 1;
+	return (n >= 0 && n < svs.maxclients && n < MAX_SCOREBOARD) ? n : -1;
+}
+
+static int L_claim_weapons (lua_State *L)
+{
+	zl_claimed = lua_toboolean (L, 1);
+	return 0;
+}
+
+/* returns true when the script took the impulse */
+qboolean ZeroLua_PlayerInput (edict_t *ent, double dt)
+{
+	lua_State	*L = zl.L;
+	int		slot = ZL_PlayerSlot (ent), impulse, top;
+	qboolean	attack, pressed, took = false;
+
+	if (!L || !zl_claimed || slot < 0)
+		return false;
+	attack = ent->v.button0 != 0;
+	pressed = attack && !zl_wp[slot].prev_attack;
+	zl_wp[slot].prev_attack = attack;
+	impulse = (int) ent->v.impulse;
+	ent->v.button0 = 0;		/* QuakeC's W_WeaponFrame must not fire */
+	if (!ZL_GetHook (NULL, "player_input"))
+	{
+		ent->v.impulse = 0;
+		return true;
+	}
+	top = lua_gettop (L) - 1;
+	lua_pushinteger (L, (lua_Integer) Zero_EntId (ent));
+	lua_createtable (L, 0, 5);
+	lua_pushboolean (L, attack); lua_setfield (L, -2, "attack");
+	lua_pushboolean (L, pressed); lua_setfield (L, -2, "attack_pressed");
+	lua_pushinteger (L, impulse); lua_setfield (L, -2, "impulse");
+	lua_pushnumber (L, dt); lua_setfield (L, -2, "dt");
+	lua_pushnumber (L, sv.time); lua_setfield (L, -2, "time");
+	if (ZL_PCall (2, 1) && zl.L)
+	{
+		took = lua_toboolean (zl.L, -1);
+		lua_settop (zl.L, top);
+	}
+	/* an impulse the script did not take (cheats: impulse 9, 255 ...) goes on to QuakeC */
+	ent->v.impulse = took ? 0 : impulse;
+	return took;
+}
+
+/* sv_main.c, before the client data is written: the script's view model */
+void ZeroLua_ApplyViewModel (edict_t *ent)
+{
+	int slot = ZL_PlayerSlot (ent);
+	zl_weapon_t *w;
+	if (!zl.L || !zl_claimed || slot < 0 || !zl_wp[slot].vset)
+		return;
+	w = &zl_wp[slot];
+	ent->v.weaponmodel = PR_SetEngineString (w->vmodel);
+	ent->v.weaponframe = (w->vseq & 127) | (w->vtoggle ? 128 : 0);
+}
+
+static void ZL_AimVectors (edict_t *e, vec3_t org, vec3_t f, vec3_t r, vec3_t u)
+{
+	VectorAdd (e->v.origin, e->v.view_ofs, org);
+	AngleVectors (e->v.v_angle, f, r, u);
+}
+
+static int L_aim (lua_State *L)
+{
+	edict_t	*e = ZL_Edict (L, 1, false);
+	vec3_t	org, f, r, u;
+	ZL_AimVectors (e, org, f, r, u);
+	lua_createtable (L, 0, 4);
+	ZL_PushVec (L, org); lua_setfield (L, -2, "origin");
+	ZL_PushVec (L, f); lua_setfield (L, -2, "forward");
+	ZL_PushVec (L, r); lua_setfield (L, -2, "right");
+	ZL_PushVec (L, u); lua_setfield (L, -2, "up");
+	return 1;
+}
+
+static int L_view_kick (lua_State *L)
+{
+	edict_t *e = ZL_Edict (L, 1, false);
+	e->v.punchangle[0] -= (float) luaL_checknumber (L, 2);	/* positive = muzzle up */
+	return 0;
+}
+
+static int L_viewmodel (lua_State *L)
+{
+	edict_t		*e = ZL_Edict (L, 1, false);
+	const char	*m = luaL_checkstring (L, 2);
+	int		slot = ZL_PlayerSlot (e);
+	if (slot < 0)
+		return luaL_error (L, "viewmodel: not a player");
+	if (*m && SV_ModelIndex (m) <= 0)
+		return luaL_error (L, "viewmodel: '%s' is not precached", m);
+	if (strcmp (zl_wp[slot].vmodel, m))
+	{
+		q_strlcpy (zl_wp[slot].vmodel, m, sizeof (zl_wp[slot].vmodel));
+		zl_wp[slot].vseq = 0;
+		zl_wp[slot].vstart = sv.time;
+		zl_wp[slot].vdur = 0;
+	}
+	zl_wp[slot].vset = true;
+	return 0;
+}
+
+static int L_viewanim (lua_State *L)
+{
+	edict_t		*e = ZL_Edict (L, 1, false);
+	int		slot = ZL_PlayerSlot (e), mi, seq;
+	qboolean	restart = lua_toboolean (L, 3);
+	zskel_model_t	*m;
+	zl_weapon_t	*w;
+	if (slot < 0 || !zl_wp[slot].vset || !zl_wp[slot].vmodel[0])
+		return luaL_error (L, "viewanim: set engine.viewmodel first");
+	w = &zl_wp[slot];
+	mi = SV_ModelIndex (w->vmodel);
+	m = (mi > 0) ? Zero_SkelLibModel (sv.models[mi]) : NULL;
+	if (lua_type (L, 2) == LUA_TNUMBER)
+		seq = (int) lua_tointeger (L, 2);
+	else
+	{
+		const char *name = luaL_checkstring (L, 2);
+		for (seq = 0; m && seq < m->num_sequences; seq++)
+			if (!q_strcasecmp (m->sequences[seq].name, name))
+				break;
+		if (!m || seq == m->num_sequences)
+			return luaL_error (L, "viewanim: no sequence '%s' in %s", name, w->vmodel);
+	}
+	if (seq < 0 || seq > 127 || (m && seq >= m->num_sequences))
+		return luaL_error (L, "viewanim: bad sequence");
+	if (seq != w->vseq || restart)
+	{
+		if (seq == w->vseq)
+			w->vtoggle ^= 1;	/* the same sequence again: the client restarts it */
+		w->vseq = seq;
+		w->vstart = sv.time;
+		w->vdur = 0;
+		w->vloop = false;
+		if (m)
+		{
+			float fps = m->sequences[seq].fps > 0 ? m->sequences[seq].fps : 10;
+			w->vdur = m->sequences[seq].num_frames / fps;
+			w->vloop = m->sequences[seq].loop;
+		}
+	}
+	lua_pushinteger (L, seq);
+	return 1;
+}
+
+static int L_viewanim_info (lua_State *L)
+{
+	edict_t		*e = ZL_Edict (L, 1, false);
+	int		slot = ZL_PlayerSlot (e), mi;
+	zl_weapon_t	*w;
+	zskel_model_t	*m;
+	double		t;
+	if (slot < 0 || !zl_wp[slot].vset)
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	w = &zl_wp[slot];
+	mi = SV_ModelIndex (w->vmodel);
+	m = (mi > 0) ? Zero_SkelLibModel (sv.models[mi]) : NULL;
+	t = sv.time - w->vstart;
+	lua_createtable (L, 0, 4);
+	lua_pushstring (L, (m && w->vseq < m->num_sequences) ? m->sequences[w->vseq].name : ""); lua_setfield (L, -2, "name");
+	lua_pushnumber (L, t); lua_setfield (L, -2, "time");
+	lua_pushnumber (L, w->vdur); lua_setfield (L, -2, "duration");
+	lua_pushboolean (L, !w->vloop && t >= w->vdur); lua_setfield (L, -2, "done");
+	return 1;
+}
+
+/* one trace from the shooter's eye, lag compensated when he is running a command */
+static trace_t ZL_ShotTrace (edict_t *shooter, vec3_t start, vec3_t end)
+{
+	return Zero_LagCompTrace (start, end, MOVE_NORMAL, shooter);
+}
+
+/* the hit's group / part on the pose that was hit */
+static void ZL_HitInfo (edict_t *te, const trace_t *tr, vec3_t start, vec3_t dir, int *group, const char **part, float point[3])
+{
+	float d[3];
+	*group = 0;
+	*part = "";
+	VectorCopy (tr->endpos, point);
+	if (!te || te == sv.edicts)
+		return;
+	if (Zero_LagCompHit (te, tr->endpos, group, part, point, d))
+		return;
+	*group = Zero_SkelSvHitRay (te, start, dir, part, point);
+	if (!*group)
+		VectorCopy (tr->endpos, point);
+}
+
+static void ZL_PushShotHit (lua_State *L, edict_t *te, const trace_t *tr, int group, const char *part, const float *point)
+{
+	lua_createtable (L, 0, 5);
+	if (te && te != sv.edicts)
+	{
+		lua_pushinteger (L, (lua_Integer) Zero_EntId (te));
+		lua_setfield (L, -2, "ent");
+	}
+	ZL_PushVec (L, point); lua_setfield (L, -2, "point");
+	ZL_PushVec (L, tr->plane.normal); lua_setfield (L, -2, "normal");
+	lua_pushinteger (L, group); lua_setfield (L, -2, "group");
+	lua_pushstring (L, part); lua_setfield (L, -2, "part");
+}
+
+static void ZL_TempEnt (int type, const vec3_t org)
+{
+	MSG_WriteByte (&sv.datagram, svc_temp_entity);
+	MSG_WriteByte (&sv.datagram, type);
+	MSG_WriteCoord (&sv.datagram, org[0], sv.protocolflags);
+	MSG_WriteCoord (&sv.datagram, org[1], sv.protocolflags);
+	MSG_WriteCoord (&sv.datagram, org[2], sv.protocolflags);
+}
+
+/* QuakeC T_Damage (armour, knockback, death) with the hit's trace globals set, so a
+   Lua creature's damage event sees where it was hit */
+static void ZL_ApplyDamage (edict_t *targ, edict_t *att, float amount, const trace_t *tr)
+{
+	int	f = Zero_QCFunction ("T_Damage");
+	int	oldself = pr_global_struct->self, oldother = pr_global_struct->other;
+	if (!targ->v.takedamage || !(amount > 0))
+		return;
+	pr_global_struct->trace_ent = EDICT_TO_PROG (targ);
+	VectorCopy (tr->endpos, pr_global_struct->trace_endpos);
+	if (!f)
+	{
+		targ->v.health -= amount;
+		return;
+	}
+	G_INT (OFS_PARM0) = EDICT_TO_PROG (targ);
+	G_INT (OFS_PARM1) = EDICT_TO_PROG (att);
+	G_INT (OFS_PARM2) = EDICT_TO_PROG (att);
+	G_FLOAT (OFS_PARM3) = amount;
+	PR_ExecuteProgram (f);
+	pr_global_struct->self = oldself;
+	pr_global_struct->other = oldother;
+}
+
+#define ZL_MAX_PELLETS	32
+static int L_fire_bullets (lua_State *L)
+{
+	edict_t		*e = ZL_Edict (L, 1, false);
+	vec3_t		org, f, r, u, dir, end;
+	float		sx = 0, sy = 0, range = 4096, damage = 10;
+	int		count = 1, i, k, nt = 0, onhit;
+	struct { edict_t *ent; float dmg; trace_t tr; } targ[ZL_MAX_PELLETS];
+
+	luaL_checktype (L, 2, LUA_TTABLE);
+	ZL_AimVectors (e, org, f, r, u);
+	if (lua_getfield (L, 2, "count") == LUA_TNUMBER) count = (int) lua_tointeger (L, -1);
+	lua_pop (L, 1);
+	if (lua_getfield (L, 2, "range") == LUA_TNUMBER) range = (float) lua_tonumber (L, -1);
+	lua_pop (L, 1);
+	if (lua_getfield (L, 2, "damage") == LUA_TNUMBER) damage = (float) lua_tonumber (L, -1);
+	lua_pop (L, 1);
+	if (lua_getfield (L, 2, "spread") == LUA_TTABLE)
+	{
+		lua_getfield (L, -1, "x"); sx = (float) luaL_optnumber (L, -1, 0); lua_pop (L, 1);
+		lua_getfield (L, -1, "y"); sy = (float) luaL_optnumber (L, -1, 0); lua_pop (L, 1);
+	}
+	lua_pop (L, 1);
+	if (lua_getfield (L, 2, "from") == LUA_TTABLE)
+		ZL_CheckVec (L, lua_gettop (L), org);
+	lua_pop (L, 1);
+	if (lua_getfield (L, 2, "dir") == LUA_TTABLE)
+	{
+		ZL_CheckVec (L, lua_gettop (L), f);
+		VectorNormalize (f);
+	}
+	lua_pop (L, 1);
+	onhit = lua_getfield (L, 2, "on_hit") == LUA_TFUNCTION ? lua_gettop (L) : 0;
+	if (!onhit)
+		lua_pop (L, 1);
+	count = CLAMP (1, count, ZL_MAX_PELLETS);
+
+	lua_createtable (L, count, 0);	/* the hits */
+	for (i = 0; i < count; i++)
+	{
+		trace_t		tr;
+		edict_t		*te;
+		int		group;
+		const char	*part;
+		float		point[3], dmg = damage;
+		/* Quake's crandom spread, on the game's random stream */
+		float		cx = (float) (ZL_Rand01 () * 2 - 1) + (float) (ZL_Rand01 () * 2 - 1);
+		float		cy = (float) (ZL_Rand01 () * 2 - 1) + (float) (ZL_Rand01 () * 2 - 1);
+		cx *= 0.5f; cy *= 0.5f;
+		for (k = 0; k < 3; k++)
+			dir[k] = f[k] + cx * sx * r[k] + cy * sy * u[k];
+		VectorNormalize (dir);
+		VectorMA (org, range, dir, end);
+		tr = ZL_ShotTrace (e, org, end);
+		if (tr.fraction == 1.0f)
+			continue;
+		te = tr.ent;
+		ZL_HitInfo (te, &tr, org, dir, &group, &part, point);
+		ZL_PushShotHit (L, te, &tr, group, part, point);
+		if (onhit)
+		{
+			lua_pushvalue (L, onhit);
+			lua_pushvalue (L, -2);
+			lua_call (L, 1, 1);
+			if (lua_isnumber (L, -1))
+				dmg = (float) lua_tonumber (L, -1);
+			lua_pop (L, 1);
+		}
+		lua_rawseti (L, -2, (lua_Integer) lua_rawlen (L, -2) + 1);
+		if (te && te != sv.edicts && te->v.takedamage)
+		{
+			vec3_t bp;
+			VectorMA (tr.endpos, -4, dir, bp);
+			SV_StartParticle (bp, vec3_origin, 73, 12);	/* blood */
+			for (k = 0; k < nt && targ[k].ent != te; k++)
+				;
+			if (k == nt)
+			{
+				targ[nt].ent = te;
+				targ[nt].dmg = 0;
+				targ[nt].tr = tr;
+				nt++;
+			}
+			targ[k].dmg += dmg;
+		}
+		else
+		{
+			vec3_t sp;
+			VectorMA (tr.endpos, -1, dir, sp);
+			ZL_TempEnt (TE_GUNSHOT, sp);	/* bullet hole (decal) and puff */
+		}
+	}
+	/* one T_Damage per target, after all the traces (Quake's multidamage) */
+	for (k = 0; k < nt; k++)
+		if (!targ[k].ent->free)
+			ZL_ApplyDamage (targ[k].ent, e, targ[k].dmg, &targ[k].tr);
+	return 1;
+}
+
+static int L_melee (lua_State *L)
+{
+	edict_t		*e = ZL_Edict (L, 1, false);
+	float		range = (float) luaL_optnumber (L, 2, 64), damage = (float) luaL_optnumber (L, 3, 20);
+	vec3_t		org, f, r, u, end;
+	trace_t		tr;
+	int		group;
+	const char	*part;
+	float		point[3];
+	ZL_AimVectors (e, org, f, r, u);
+	VectorMA (org, range, f, end);
+	tr = ZL_ShotTrace (e, org, end);
+	if (tr.fraction == 1.0f)
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	ZL_HitInfo (tr.ent, &tr, org, f, &group, &part, point);
+	ZL_PushShotHit (L, tr.ent, &tr, group, part, point);
+	if (tr.ent && tr.ent != sv.edicts && tr.ent->v.takedamage)
+	{
+		SV_StartParticle (tr.endpos, vec3_origin, 73, 20);
+		ZL_ApplyDamage (tr.ent, e, damage, &tr);
+	}
+	else
+	{
+		vec3_t sp;
+		VectorMA (tr.endpos, -1, f, sp);
+		ZL_TempEnt (TE_GUNSHOT, sp);
+	}
+	return 1;
+}
+
 /* player slots (1..maxclients) are stable across a savegame load, entity ids are not */
 static int L_player (lua_State *L)
 {
@@ -995,6 +1394,8 @@ static const luaL_Reg zl_engine_funcs[] =
 	{"seq", L_seq}, {"seq_info", L_seq_info}, {"walkmove", L_walkmove}, {"droptofloor", L_droptofloor},
 	{"takedamage", L_takedamage}, {"damage", L_damage}, {"can_see", L_can_see}, {"attachment", L_attachment},
 	{"effect", L_effect}, {"muzzleflash", L_muzzleflash},
+	{"claim_weapons", L_claim_weapons}, {"aim", L_aim}, {"view_kick", L_view_kick}, {"viewmodel", L_viewmodel},
+	{"viewanim", L_viewanim}, {"viewanim_info", L_viewanim_info}, {"fire_bullets", L_fire_bullets}, {"melee", L_melee},
 	{NULL, NULL}
 };
 
@@ -1280,6 +1681,8 @@ static void ZL_Open (void)
 	byte *probe;
 
 	ZL_Close ();
+	zl_claimed = false;
+	memset (zl_wp, 0, sizeof (zl_wp));
 	probe = COM_LoadMallocFile ("scripts/server/main.lua", &pathid);
 	if (!probe)
 		return;
