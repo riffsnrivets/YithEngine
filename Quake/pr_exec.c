@@ -368,6 +368,8 @@ void PR_ExecuteProgram (func_t fnum)
 		Zero_QCMarkerCall (fnum);
 		return;
 	}
+	if (fnum == zqc_spawn_fn && fnum)
+		Zero_QCPlayerSpawned ();	// Zero: PutClientInServer -> game.player_spawn
 	if (!fnum || fnum >= progs->numfunctions)
 	{
 		if (pr_global_struct->self)
@@ -618,6 +620,8 @@ void PR_ExecuteProgram (func_t fnum)
 			Zero_QCMarkerCall (OPA->function);
 			break;
 		}
+		if (OPA->function == zqc_spawn_fn)
+			Zero_QCPlayerSpawned ();	// Zero: QuakeC's respawn() -> PutClientInServer
 		newf = &pr_functions[OPA->function];
 		if (newf->first_statement < 0)
 		{ // Built-in function

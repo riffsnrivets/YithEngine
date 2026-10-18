@@ -63,6 +63,10 @@ Kanca: `game.player_input(oyuncu, {attack, attack_pressed, impulse, dt, time})` 
 dönmezse impulse QuakeC'ye gider (hileler: impulse 9, 255 …).
 İsabet tablosu: `{ent (dünya ise yok), point, normal, group, part}`.
 
+Kanca: `game.player_spawn(oyuncu)` — QuakeC `PutClientInServer` her çalıştığında (ilk giriş, deathmatch'te
+yeniden doğuş, tek oyunculuda seviye yeniden başlarken), oyuncunun bir sonraki komutunda. Kayıt yüklemede çağrılmaz.
+`cvar(ad)` → sayı, metin (salt okunur; şifre/rcon değişkenleri okunamaz; yoksa nil).
+
 ## İstemci betiği — `scripts/client/main.lua`
 Sadece sunum: sunucudan gelen değerleri ve oyuncu istatistiklerini okur, çizer; oyunu değiştiremez.
 | Kanca | Ne zaman |

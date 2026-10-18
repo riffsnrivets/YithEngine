@@ -122,6 +122,9 @@ enum { ZSTR_CLASSNAME, ZSTR_TARGETNAME, ZSTR_TARGET, ZSTR_MODEL, ZSTR_NETNAME, Z
 #define ZQC_MARK_BASE	0x40000000
 enum { ZQC_MARK_TOUCH = 1, ZQC_MARK_BLOCKED, ZQC_MARK_PAIN, ZQC_MARK_DIE, ZQC_MARK_USE };
 void Zero_QCMarkerCall (int func);
+/* QuakeC's PutClientInServer (function index, 0 = none): the Lua game hears of every (re)spawn */
+extern int zqc_spawn_fn;
+void Zero_QCPlayerSpawned (void);
 #define ZH_TOUCH	(1u << 0)
 #define ZH_BLOCKED	(1u << 1)
 

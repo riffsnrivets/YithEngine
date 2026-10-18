@@ -972,9 +972,11 @@ zskel_model_t *Zero_SkelLibModel (qmodel_t *m);
 void Zero_SkelSvOverrideClear (edict_t *e);
 
 static qboolean ZL_GetHook (const char *table, const char *name);
+static void ZL_CallHook (const char *name, zentity_t ent, qboolean with_ent);
 static qboolean	zl_claimed;
 typedef struct
 {
+	qboolean	spawned;	/* PutClientInServer ran: game.player_spawn at the next command */
 	qboolean	prev_attack;
 	char		vmodel[MAX_QPATH];
 	int		vseq, vtoggle;
@@ -987,6 +989,34 @@ static int ZL_PlayerSlot (edict_t *e)
 {
 	int n = NUM_FOR_EDICT (e) - 1;
 	return (n >= 0 && n < svs.maxclients && n < MAX_SCOREBOARD) ? n : -1;
+}
+
+int zqc_spawn_fn;
+
+void Zero_QCPlayerSpawned (void)
+{
+	edict_t	*e = PROG_TO_EDICT (pr_global_struct->self);
+	int	slot = ZL_PlayerSlot (e);
+	if (slot >= 0)
+		zl_wp[slot].spawned = true;
+}
+
+/* engine.cvar(name) -> number, string (read only; no passwords) */
+static int L_cvar (lua_State *L)
+{
+	const char	*name = luaL_checkstring (L, 1);
+	cvar_t		*v;
+	if (q_strcasestr (name, "password") || q_strcasestr (name, "rcon"))
+		return luaL_error (L, "cvar: '%s' is not readable", name);
+	v = Cvar_FindVar (name);
+	if (!v)
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	lua_pushnumber (L, v->value);
+	lua_pushstring (L, v->string);
+	return 2;
 }
 
 static int L_claim_weapons (lua_State *L)
@@ -1002,7 +1032,16 @@ qboolean ZeroLua_PlayerInput (edict_t *ent, double dt)
 	int		slot = ZL_PlayerSlot (ent), impulse, top;
 	qboolean	attack, pressed, took = false;
 
-	if (!L || !zl_claimed || slot < 0)
+	if (!L || slot < 0)
+		return false;
+	if (zl_wp[slot].spawned)
+	{
+		zl_wp[slot].spawned = false;
+		ZL_CallHook ("player_spawn", Zero_EntId (ent), true);
+		if (!zl.L)
+			return false;
+	}
+	if (!zl_claimed)
 		return false;
 	if (ent->v.health <= 0 || ent->v.deadflag)
 	{
@@ -1405,7 +1444,7 @@ static const luaL_Reg zl_engine_funcs[] =
 	{"seq", L_seq}, {"seq_info", L_seq_info}, {"walkmove", L_walkmove}, {"droptofloor", L_droptofloor},
 	{"takedamage", L_takedamage}, {"damage", L_damage}, {"can_see", L_can_see}, {"attachment", L_attachment},
 	{"effect", L_effect}, {"muzzleflash", L_muzzleflash},
-	{"claim_weapons", L_claim_weapons}, {"aim", L_aim}, {"view_kick", L_view_kick}, {"viewmodel", L_viewmodel},
+	{"claim_weapons", L_claim_weapons}, {"cvar", L_cvar}, {"aim", L_aim}, {"view_kick", L_view_kick}, {"viewmodel", L_viewmodel},
 	{"viewanim", L_viewanim}, {"viewanim_info", L_viewanim_info}, {"fire_bullets", L_fire_bullets}, {"melee", L_melee},
 	{NULL, NULL}
 };
@@ -1784,6 +1823,7 @@ static zresult_t LG_MapStart (zctx_t *ctx, const zmapdesc_t *map)
 	memset (zl_caps, 0, sizeof (zl_caps));
 	q_strlcpy (zl_mapname, map->name, sizeof (zl_mapname));
 	ZL_Open ();				/* Lua first, so it can claim map classes */
+	zqc_spawn_fn = Zero_QCFunction ("PutClientInServer");
 	r = zl_qc.MapStart (ctx, map);
 	ZL_CallMapHook ("precache");		/* new map and restored game alike */
 	if (!zl_loading)
