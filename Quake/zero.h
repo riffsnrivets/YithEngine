@@ -117,6 +117,7 @@ qboolean	Zero_ClPredParse (int subtype);
 qboolean	Zero_ClPredSendMove (const usercmd_t *cmd);
 void		Zero_ClPredApply (void);
 int		Zero_ClLagGetMessage (void);
+void		Zero_SkelFlushEvents (void);	/* r_skel.c */
 /* zero_skel_sv.c: skeletal pose on the server (hitboxes, attachments) */
 void Zero_SkelSvReset (void);
 

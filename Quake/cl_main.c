@@ -455,6 +455,8 @@ void CL_RelinkEntities (void)
 	vec3_t		oldorg;
 	dlight_t	*dl;
 
+	Zero_SkelFlushEvents ();	// Zero: sounds / lights from last frame's animation events
+
 // determine partial update time
 	frac = CL_LerpPoint ();
 

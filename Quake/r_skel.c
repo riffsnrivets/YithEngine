@@ -1006,7 +1006,63 @@ static void ZS_ApplyControllers (const zskel_t *sk, const float ctrl_deg[ZSKEL_M
 static qboolean	zs_mute_events;
 static int	zs_stat_events;
 
-static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
+/* animation events that make something happen on the client: "sound <file>",
+   "muzzleflash" (light at the "muzzle" attachment). Queued while poses are being
+   built and run at the start of the next frame (Zero_SkelFlushEvents). */
+#define ZS_EVQ	32
+static struct { entity_t *e; const zskelevent_t *ev; } zs_evq[ZS_EVQ];
+static int zs_evq_n;
+
+static void ZS_QueueEvent (entity_t *e, const zskelevent_t *ev)
+{
+	if (!e || zs_evq_n >= ZS_EVQ)
+		return;
+	if (strcmp (ev->name, "muzzleflash") && strcmp (ev->name, "sound"))
+		return;
+	zs_evq[zs_evq_n].e = e;
+	zs_evq[zs_evq_n].ev = ev;
+	zs_evq_n++;
+}
+
+void Zero_SkelFlushEvents (void)
+{
+	int i, n = zs_evq_n;
+	zs_evq_n = 0;
+	for (i = 0; i < n; i++)
+	{
+		entity_t		*e = zs_evq[i].e;
+		const zskelevent_t	*ev = zs_evq[i].ev;
+		qboolean		view = (e == &cl.viewent);
+		if (!e->model || e->model->type != mod_skel)
+			continue;
+		if (!strcmp (ev->name, "sound") && ev->param[0])
+		{
+			sfx_t	*sfx = S_PrecacheSound (ev->param);
+			int	num = view ? cl.viewentity : (int) (e - cl_entities);
+			if (!sfx)
+				continue;
+			if (num < 0 || num >= cl.num_entities)
+				num = 0;
+			/* the view model's sounds are the player's own: no distance falloff */
+			S_StartSound (num, view ? 7 : 0, sfx, view ? cl_entities[cl.viewentity].origin : e->origin, 1, view ? 0 : 1);
+		}
+		else if (!strcmp (ev->name, "muzzleflash"))
+		{
+			vec3_t		org, f, r, u;
+			dlight_t	*dl;
+			if (!Zero_SkelAttachmentWorld (e, "muzzle", org, f, r, u))
+				VectorCopy (e->origin, org);
+			dl = CL_AllocDlight (view ? -1 : (int) (e - cl_entities));
+			VectorCopy (org, dl->origin);
+			dl->radius = 200 + (rand () & 31);
+			dl->minlight = 32;
+			dl->die = cl.time + 0.1;
+			dl->color[0] = 1; dl->color[1] = 0.8f; dl->color[2] = 0.5f;
+		}
+	}
+}
+
+static void ZS_FireAnimEvents (entity_t *ent, const zskel_t *sk, int seq, double t0, double t1)
 {
 	const zskelanim_t	*a;
 	double			fps, duration;
@@ -1032,6 +1088,7 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 			if ((ev_time > t0 && ev_time <= t1) || (t0 == 0.0 && ev->frame == 0 && t1 > 0.0))
 			{
 				zs_stat_events++;
+				ZS_QueueEvent (ent, ev);
 				if (!zs_mute_events)
 				{
 					if (ev->param[0])
@@ -1054,6 +1111,7 @@ static void ZS_FireAnimEvents (const zskel_t *sk, int seq, double t0, double t1)
 				if ((occ > t0 && occ <= t1) || (t0 == 0.0 && c == 0 && ev->frame == 0 && t1 > 0.0))
 				{
 					zs_stat_events++;
+					ZS_QueueEvent (ent, ev);
 					if (!zs_mute_events)
 					{
 						if (ev->param[0])
@@ -1161,7 +1219,7 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (
 	{
 		t0 = e->z_skel_evtime;
 		e->z_skel_evtime = t;
-		ZS_FireAnimEvents (sk, e->z_skel_seq, t0, t);
+		ZS_FireAnimEvents (e, sk, e->z_skel_seq, t0, t);
 	}
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1;
 	ZS_EvalPoseAtTime (e, sk, t, fade, model, skin);
@@ -1426,7 +1484,7 @@ static void ZS_DrawEntityPose (entity_t *e, zskel_t *sk, float (*model)[12], flo
 	{
 		t0 = e->z_skel_evtime;
 		e->z_skel_evtime = t;
-		ZS_FireAnimEvents (sk, e->z_skel_seq, t0, t);
+		ZS_FireAnimEvents (e, sk, e->z_skel_seq, t0, t);
 	}
 
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1.0f;
