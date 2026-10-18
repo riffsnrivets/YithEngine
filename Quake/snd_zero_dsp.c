@@ -431,6 +431,10 @@ void S_ZeroDSP_UpdateEnv (const vec3_t listener_pos, double frametime)
 	tier = (int) z_dsp.value;
 	if (tier <= 0)
 		return;
+	/* no world yet (connecting, changing map, or the first messages still on the
+	   way with a long ping): nothing to measure the room against */
+	if (!cl.worldmodel || !cl.worldmodel->nodes || cls.state != ca_connected || cls.signon < SIGNONS)
+		return;
 
 	if (cl.worldmodel != zdsp.last_worldmodel)
 	{
