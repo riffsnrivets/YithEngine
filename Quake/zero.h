@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.5.9-dev"
+#define ZERO_ENGINE_VERSION	"0.6.0"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -91,6 +91,23 @@ void		Zero_PmoveInit (void);
 qboolean	Zero_PmoveActive (void);
 void		Zero_PmoveClientThink (void);
 void		Zero_PmovePhysics (struct edict_s *ent, double dt);
+void		Zero_PmoveClientReset (int clientnum);
+void		Zero_PmoveClientConnect (int clientnum);
+void		Zero_PmoveClientCaps (int clientnum, int caps);
+void		Zero_PmoveNewMap (void);
+qboolean	Zero_PmoveClientDriven (int clientnum);
+void		Zero_PmoveFrame (void);
+void		Zero_PmoveReadMoves (void);
+void		Zero_PmoveLegacyMove (void);
+void		Zero_PmoveWriteSnapshot (struct client_s *client, struct sizebuf_s *m);
+/* zero_pred_cl.c: client side prediction */
+void		Zero_ClPredInit (void);
+void		Zero_ClPredReset (void);
+int		Zero_ClPredCaps (void);
+qboolean	Zero_ClPredParse (int subtype);
+qboolean	Zero_ClPredSendMove (const usercmd_t *cmd);
+void		Zero_ClPredApply (void);
+int		Zero_ClLagGetMessage (void);
 /* zero_skel_sv.c: skeletal pose on the server (hitboxes, attachments) */
 void Zero_SkelSvReset (void);
 

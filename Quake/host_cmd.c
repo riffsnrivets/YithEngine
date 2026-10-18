@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 #include "zero_gameapi.h"
 #include "filenames.h"
 #ifndef _WIN32
@@ -1351,6 +1352,7 @@ static void Host_ZCap_f (void)
 	if (cmd_source == src_command)
 		return;		// only meaningful from a client
 	ZeroLua_ClientCaps (host_client - svs.clients, atoi (Cmd_Argv (1)));
+	Zero_PmoveClientCaps (host_client - svs.clients, atoi (Cmd_Argv (1)));
 }
 
 /*

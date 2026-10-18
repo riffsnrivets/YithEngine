@@ -13,6 +13,7 @@ sees no difference; z_svtrace shows the result is bit-identical to the old code.
 
 #include "quakedef.h"
 #include "zero_pmove.h"
+#include "zero_gameapi.h"
 
 cvar_t sv_zpmove = {"sv_zpmove", "1", CVAR_NONE};
 extern cvar_t sv_friction, sv_stopspeed, sv_gravity, sv_maxspeed, sv_accelerate, sv_edgefriction, sv_altnoclip;
@@ -170,7 +171,275 @@ void Zero_PmovePhysics (edict_t *ent, double dt)
 		ZPS_ToEdict (ent, &s);
 }
 
+/* ==========================================================================
+   Client prediction (protocol): a client with zcap bit 2 sends its commands with
+   sequence numbers (clc_zmove); the server runs each command once, for that
+   command's own time, with the whole player frame (ClientThink, PlayerPreThink,
+   movement, touches, PlayerPostThink). Every datagram carries back the last
+   command run and the full movement state after it (svc_zero), from which the
+   client replays its newer commands.
+   ========================================================================== */
+
+cvar_t sv_zpredict = {"sv_zpredict", "1", CVAR_NONE};
+cvar_t sv_zpred_jump = {"sv_zpred_jump", "270", CVAR_NONE};	/* what QuakeC's PlayerJump adds */
+
+void SV_CheckVelocity (edict_t *ent);
+void SV_Physics_Toss (edict_t *ent);
+
+typedef struct
+{
+	int		caps;
+	qboolean	active;		/* has sent zmoves this epoch */
+	byte		epoch;
+	unsigned	last;		/* last command run */
+	double		budget;		/* ms of movement the client may still send (speed cheat guard) */
+	int		moves, dropped;
+} zpsv_client_t;
+
+static zpsv_client_t	zpsv[MAX_SCOREBOARD];
+static byte		zpsv_epoch;
+
+void Zero_PmoveClientReset (int clientnum)
+{
+	zpsv_client_t *c;
+	if (clientnum < 0 || clientnum >= MAX_SCOREBOARD)
+		return;
+	c = &zpsv[clientnum];
+	c->active = false;
+	c->last = 0;
+	c->budget = 0;
+	c->epoch = ++zpsv_epoch;
+}
+
+void Zero_PmoveClientConnect (int clientnum)
+{
+	if (clientnum >= 0 && clientnum < MAX_SCOREBOARD)
+		zpsv[clientnum].caps = 0;
+	Zero_PmoveClientReset (clientnum);
+}
+
+void Zero_PmoveNewMap (void)
+{
+	int i;
+	for (i = 0; i < MAX_SCOREBOARD; i++)
+		Zero_PmoveClientReset (i);
+}
+
+void Zero_PmoveClientCaps (int clientnum, int caps)
+{
+	if (clientnum < 0 || clientnum >= MAX_SCOREBOARD)
+		return;
+	zpsv[clientnum].caps = caps;
+	Zero_PmoveClientReset (clientnum);
+}
+
+static qboolean ZPS_Offered (int clientnum)
+{
+	return (zpsv[clientnum].caps & 2) && sv_zpredict.value && Zero_PmoveActive ();
+}
+
+/* the client's own commands drive its movement: the per-frame player code skips it */
+qboolean Zero_PmoveClientDriven (int clientnum)
+{
+	return clientnum >= 0 && clientnum < MAX_SCOREBOARD && zpsv[clientnum].active && ZPS_Offered (clientnum);
+}
+
+/* sv_main.c: once per server frame, before the clients' messages are read */
+void Zero_PmoveFrame (void)
+{
+	int i;
+	for (i = 0; i < svs.maxclients && i < MAX_SCOREBOARD; i++)
+	{
+		zpsv[i].budget += host_frametime * 1000.0;
+		if (zpsv[i].budget > 250)
+			zpsv[i].budget = 250;	/* at most a quarter second of catch-up */
+	}
+}
+
+/* one command, the whole player frame */
+static void ZPS_RunCommand (int clientnum, const zpm_cmd_t *c, int impulse)
+{
+	edict_t		*ent = host_client->edict;
+	double		dt, save_ft = host_frametime;
+	float		save_qft = pr_global_struct->frametime;
+	zpm_state_t	s;
+	zpm_params_t	p;
+
+	VectorCopy (c->angles, ent->v.v_angle);
+	ent->v.button0 = c->buttons & 1;
+	ent->v.button2 = (c->buttons & 2) >> 1;
+	if (impulse)
+		ent->v.impulse = impulse;
+	host_client->cmd.forwardmove = c->forwardmove;
+	host_client->cmd.sidemove = c->sidemove;
+	host_client->cmd.upmove = c->upmove;
+
+	if (!host_client->spawned || sv.paused || (svs.maxclients == 1 && key_dest != key_game))
+		return;
+
+	dt = c->msec / 1000.0;
+	host_frametime = dt;
+	pr_global_struct->frametime = dt;
+	sv_player = ent;
+
+	/* SV_ClientThink */
+	Zero_PmoveFromEdict (ent, &s);
+	Zero_PmoveParams (ent, &p);
+	zpm_think (&s, c, &p, ZPS_Trace, ZPS_Contents, ent, dt);
+	ZPS_ToEdict (ent, &s);
+
+	/* SV_Physics_Client without the think (that one stays on the server clock) */
+	pr_global_struct->time = sv.time;
+	pr_global_struct->self = EDICT_TO_PROG (ent);
+	ZG_Event (ZEV_PLAYER_PRETHINK, ent, NULL);
+	if (!ent->free)
+	{
+		SV_CheckVelocity (ent);
+		switch ((int) ent->v.movetype)
+		{
+		case MOVETYPE_WALK:
+		case MOVETYPE_FLY:
+		case MOVETYPE_NOCLIP:
+			Zero_PmovePhysics (ent, dt);
+			break;
+		case MOVETYPE_TOSS:
+		case MOVETYPE_BOUNCE:
+		case MOVETYPE_GIB:
+			SV_Physics_Toss (ent);
+			break;
+		default:
+			break;
+		}
+	}
+	if (!ent->free)
+	{
+		SV_LinkEdict (ent, true);
+		pr_global_struct->time = sv.time;
+		pr_global_struct->self = EDICT_TO_PROG (ent);
+		ZG_Event (ZEV_PLAYER_POSTTHINK, ent, NULL);
+	}
+	host_frametime = save_ft;
+	pr_global_struct->frametime = save_qft;
+	zpsv[clientnum].moves++;
+}
+
+/* sv_user.c: clc_zmove */
+void Zero_PmoveReadMoves (void)
+{
+	int		clientnum = host_client - svs.clients, n, i, k, impulse;
+	zpsv_client_t	*zc = &zpsv[clientnum];
+	byte		epoch = MSG_ReadByte ();
+	zpm_cmd_t	c;
+	unsigned	seq;
+
+	host_client->ping_times[host_client->num_pings % NUM_PING_TIMES] = sv.time - MSG_ReadFloat ();
+	host_client->num_pings++;
+	n = MSG_ReadByte ();
+	for (i = 0; i < n && !msg_badread; i++)
+	{
+		memset (&c, 0, sizeof (c));
+		seq = (unsigned) MSG_ReadLong ();
+		c.msec = MSG_ReadByte ();
+		for (k = 0; k < 3; k++)
+			c.angles[k] = MSG_ReadFloat ();
+		c.forwardmove = MSG_ReadShort ();
+		c.sidemove = MSG_ReadShort ();
+		c.upmove = MSG_ReadShort ();
+		c.buttons = MSG_ReadByte () & 3;
+		impulse = MSG_ReadByte ();
+		if (msg_badread || epoch != zc->epoch || !ZPS_Offered (clientnum))
+			continue;
+		if (zc->active && (int) (seq - zc->last) <= 0)
+			continue;		/* already run (the redundant copies) */
+		if (!(c.msec >= 1) || c.msec > 100 || !isfinite (c.angles[0]) || !isfinite (c.angles[1]) || !isfinite (c.angles[2]))
+		{
+			zc->last = seq;
+			continue;
+		}
+		if (c.msec > zc->budget)
+		{
+			/* faster than real time: run what the clock allows, ack the rest */
+			c.msec = (float) floor (zc->budget);
+			zc->dropped++;
+		}
+		zc->active = true;
+		zc->last = seq;
+		if (c.msec >= 1)
+		{
+			zc->budget -= c.msec;
+			ZPS_RunCommand (clientnum, &c, impulse);
+		}
+		if (!host_client->active)
+			return;
+	}
+}
+
+/* sv_user.c: a plain clc_move from this client: back to the old per-frame path */
+void Zero_PmoveLegacyMove (void)
+{
+	int clientnum = host_client - svs.clients;
+	if (clientnum >= 0 && clientnum < MAX_SCOREBOARD)
+		zpsv[clientnum].active = false;
+}
+
+static void ZPS_WriteVec (sizebuf_t *m, const float *v)
+{
+	MSG_WriteFloat (m, v[0]); MSG_WriteFloat (m, v[1]); MSG_WriteFloat (m, v[2]);
+}
+
+/* sv_main.c SV_SendClientDatagram, after the client data */
+void Zero_PmoveWriteSnapshot (client_t *client, sizebuf_t *m)
+{
+	int		clientnum = client - svs.clients;
+	zpsv_client_t	*zc;
+	zpm_state_t	s;
+	zpm_params_t	p;
+	union { double d; int i[2]; } t;
+
+	if (clientnum < 0 || clientnum >= MAX_SCOREBOARD || !client->spawned || !ZPS_Offered (clientnum))
+		return;
+	zc = &zpsv[clientnum];
+	Zero_PmoveFromEdict (client->edict, &s);
+	Zero_PmoveParams (client->edict, &p);
+	s.jump_speed_z = sv_zpred_jump.value;
+	MSG_WriteByte (m, svc_zero);
+	MSG_WriteByte (m, ZSV_PRED_STATE);
+	MSG_WriteByte (m, zc->epoch);
+	MSG_WriteLong (m, zc->active ? (int) zc->last : 0);
+	MSG_WriteFloat (m, p.gravity); MSG_WriteFloat (m, p.friction); MSG_WriteFloat (m, p.edgefriction);
+	MSG_WriteFloat (m, p.stopspeed); MSG_WriteFloat (m, p.maxspeed); MSG_WriteFloat (m, p.accelerate);
+	ZPS_WriteVec (m, s.origin); ZPS_WriteVec (m, s.velocity);
+	ZPS_WriteVec (m, s.mins); ZPS_WriteVec (m, s.maxs);
+	MSG_WriteLong (m, s.flags);
+	MSG_WriteByte (m, s.movetype);
+	MSG_WriteFloat (m, s.teleport_time);
+	MSG_WriteByte (m, (int) s.waterlevel);
+	MSG_WriteChar (m, (int) s.watertype);
+	MSG_WriteFloat (m, s.jump_speed_z);
+	t.d = s.time;
+	MSG_WriteLong (m, t.i[0]); MSG_WriteLong (m, t.i[1]);
+	ZPS_WriteVec (m, s.oldorigin); ZPS_WriteVec (m, s.movedir); ZPS_WriteVec (m, s.view_ofs);
+	ZPS_WriteVec (m, s.body_angles); ZPS_WriteVec (m, s.punchangle);
+	MSG_WriteByte (m, s.fixangle);
+	MSG_WriteByte (m, s.dead);
+	MSG_WriteByte (m, s.solid);
+	MSG_WriteShort (m, s.groundent);
+}
+
+static void ZPS_Info_f (void)
+{
+	int i;
+	Con_Printf ("sv_zpmove %d, sv_zpredict %d\n", (int) sv_zpmove.value, (int) sv_zpredict.value);
+	for (i = 0; i < svs.maxclients && i < MAX_SCOREBOARD; i++)
+		if (svs.clients[i].active)
+			Con_Printf ("client %d: caps %d, %s, last cmd %u, %d cmds run, %d clipped by the clock\n", i,
+				zpsv[i].caps, zpsv[i].active ? "predicting" : "server-driven", zpsv[i].last, zpsv[i].moves, zpsv[i].dropped);
+}
+
 void Zero_PmoveInit (void)
 {
 	Cvar_RegisterVariable (&sv_zpmove);
+	Cvar_RegisterVariable (&sv_zpredict);
+	Cvar_RegisterVariable (&sv_zpred_jump);
+	Cmd_AddCommand ("sv_zpredinfo", ZPS_Info_f);
 }

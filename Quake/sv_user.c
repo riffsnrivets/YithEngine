@@ -589,6 +589,11 @@ nextmsg:
 
 			case clc_move:
 				SV_ReadClientMove (&host_client->cmd);
+				Zero_PmoveLegacyMove ();
+				break;
+
+			case clc_zmove:		// Zero: sequenced commands (client prediction)
+				Zero_PmoveReadMoves ();
 				break;
 			}
 		}
@@ -628,7 +633,7 @@ void SV_RunClients (void)
 		}
 
 // always pause in single player if in console or menus
-		if (!sv.paused && (svs.maxclients > 1 || key_dest == key_game) )
+		if (!sv.paused && (svs.maxclients > 1 || key_dest == key_game) && !Zero_PmoveClientDriven (i))
 			SV_ClientThink ();
 	}
 }

@@ -20,6 +20,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 
 static void CL_FinishTimeDemo (void);
 
@@ -164,7 +165,7 @@ int CL_GetMessage (void)
 
 	while (1)
 	{
-		r = NET_GetMessage (cls.netcon);
+		r = Zero_ClLagGetMessage ();	// Zero: NET_GetMessage, optionally delayed (cl_zlag)
 
 		if (r != 1 && r != 2)
 			return r;

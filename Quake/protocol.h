@@ -236,6 +236,9 @@ typedef enum {
 #define svc_levelcompleted	54
 #define svc_backtolobby		55
 #define svc_localsound		56
+// Zero: sent only to clients that announced the capability ("zcap")
+#define svc_zero		60	// [byte subtype] ...
+#define ZSV_PRED_STATE		1	// [byte epoch] [long ack] [params] [movement state]
 
 //
 // client to server
@@ -245,6 +248,8 @@ typedef enum {
 #define	clc_disconnect	2
 #define	clc_move		3		// [usercmd_t]
 #define	clc_stringcmd	4		// [string] message
+// Zero: only after the server offered it (svc_zero), to Zero clients
+#define	clc_zmove		16		// [byte epoch] [float time] [byte n] n * {long seq, byte msec, float3 angles, short3 move, byte buttons, byte impulse}
 
 //
 // temp entity events

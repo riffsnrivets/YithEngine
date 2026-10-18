@@ -650,6 +650,8 @@ void Host_ServerFrame (void)
 // check for new clients
 	SV_CheckForNewClients ();
 
+	Zero_PmoveFrame ();	// Zero: movement clock for predicting clients
+
 // read client messages
 	SV_RunClients ();
 

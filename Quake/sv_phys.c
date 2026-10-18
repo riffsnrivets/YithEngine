@@ -904,6 +904,14 @@ void SV_Physics_Client (edict_t	*ent, int num)
 	if ( ! svs.clients[num-1].active )
 		return;		// unconnected slot
 
+	// Zero: a predicting client's own commands already ran its frames (zero_pmove_sv.c)
+	if (Zero_PmoveClientDriven (num-1))
+	{
+		if ((int)ent->v.movetype != MOVETYPE_TOSS && (int)ent->v.movetype != MOVETYPE_BOUNCE && (int)ent->v.movetype != MOVETYPE_GIB)
+			SV_RunThink (ent);
+		return;
+	}
+
 //
 // call standard client pre-think
 //

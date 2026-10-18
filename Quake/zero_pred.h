@@ -9,7 +9,7 @@
 #ifdef __cplusplus
 extern "C" {
 #endif
-#define ZPRED_CMDS 64
+#define ZPRED_CMDS 128	/* power of two; 64 in the task spec, 128 for 125 cmd/s at 1 s of ping */
 
 typedef struct {
     unsigned sequence;

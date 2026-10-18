@@ -23,6 +23,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // cl_parse.c  -- parse a message received from the server
 
 #include "quakedef.h"
+#include "zero.h"
 #include "bgmusic.h"
 
 const char *svc_strings[] =
@@ -1065,6 +1066,11 @@ void CL_ParseServerMessage (void)
 
 		case svc_nop:
 		//	Con_Printf ("svc_nop\n");
+			break;
+
+		case svc_zero:	// Zero extensions (only sent to Zero clients)
+			if (!Zero_ClPredParse (MSG_ReadByte ()))
+				Host_Error ("Bad svc_zero message");
 			break;
 
 		case svc_time:

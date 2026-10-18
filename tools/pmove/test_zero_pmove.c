@@ -251,7 +251,7 @@ static void test_ring(void)
 {
     world_t w;zpred_t p;zpm_state_t s=state(),out,checkpoint;zpm_cmd_t c=command(320,0,10);unsigned i;
     floor_world(&w);zpred_init(&p);zpred_ack(&p,0,&s);checkpoint=s;
-    for(i=1;i<=65;i++){zpred_push_cmd(&p,&c);move(&checkpoint,&c,&w);}
+    for(i=1;i<=ZPRED_CMDS+1;i++){zpred_push_cmd(&p,&c);move(&checkpoint,&c,&w);}
     zpred_predict(&p,&params,fake_trace,fake_contents,&w,&out);CHECK(p.disabled&&memcmp(&s,&out,sizeof(s))==0);
     /* Oldest retained is 2: ack 1 is sufficient to replay 2..65. */
     move(&s,&c,&w);zpred_ack(&p,1,&s);zpred_predict(&p,&params,fake_trace,fake_contents,&w,&out);

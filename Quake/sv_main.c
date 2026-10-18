@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // sv_main.c -- server main program
 
 #include "quakedef.h"
+#include "zero.h"
 #include "zero_gameapi.h"
 
 server_t	sv;
@@ -408,6 +409,7 @@ void SV_ConnectClient (int clientnum)
 	client = svs.clients + clientnum;
 
 	Con_DPrintf ("Client %s connected\n", NET_QSocketGetAddressString(client->netconnection));
+	Zero_PmoveClientConnect (clientnum);
 
 	edictnum = clientnum+1;
 
@@ -1044,6 +1046,7 @@ qboolean SV_SendClientDatagram (client_t *client)
 
 // add the client specific data to the datagram
 	SV_WriteClientdataToMessage (client->edict, &msg);
+	Zero_PmoveWriteSnapshot (client, &msg);	// Zero: movement state for client prediction
 
 	SV_WriteEntitiesToClient (client->edict, &msg);
 
@@ -1605,6 +1608,7 @@ void SV_SpawnServer (const char *server)
 	pr_global_struct->serverflags = svs.serverflags;
 
 	Zero_SkelSvReset ();
+	Zero_PmoveNewMap ();
 	Zero_GameMapStart (sv.name, sv.worldmodel->entities);
 
 	sv.active = true;
