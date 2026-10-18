@@ -11,6 +11,13 @@ function game.net(key, value)
 end
 
 function game.draw(w, h, time)
+  local clip, reserve = tonumber(engine.net("ammo_clip")), tonumber(engine.net("ammo_reserve"))
+  if clip and reserve then
+    local ammo = ("%d / %d"):format(clip, reserve)
+    local ax, ay = math.max(4, w - #ammo * 8 - 12), math.max(4, h - 40)
+    engine.fill(ax - 3, ay - 3, #ammo * 8 + 6, 14, 0, 0.55)
+    engine.text(ax, ay, ammo, false)
+  end
   local total = tonumber(engine.net("tokens_total") or "")
   if not total or total == 0 then return end
   local got = tonumber(engine.net("tokens") or "0") or 0

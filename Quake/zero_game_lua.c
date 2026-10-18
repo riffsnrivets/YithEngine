@@ -1004,6 +1004,11 @@ qboolean ZeroLua_PlayerInput (edict_t *ent, double dt)
 
 	if (!L || !zl_claimed || slot < 0)
 		return false;
+	if (ent->v.health <= 0 || ent->v.deadflag)
+	{
+		zl_wp[slot].prev_attack = true;	/* the click that respawns must not also fire */
+		return false;			/* QuakeC's death think wants the buttons */
+	}
 	attack = ent->v.button0 != 0;
 	pressed = attack && !zl_wp[slot].prev_attack;
 	zl_wp[slot].prev_attack = attack;
@@ -1111,10 +1116,16 @@ static int L_viewanim (lua_State *L)
 			if (!q_strcasecmp (m->sequences[seq].name, name))
 				break;
 		if (!m || seq == m->num_sequences)
-			return luaL_error (L, "viewanim: no sequence '%s' in %s", name, w->vmodel);
+		{
+			lua_pushnil (L);	/* no such sequence: keep the current one, the script falls back */
+			return 1;
+		}
 	}
 	if (seq < 0 || seq > 127 || (m && seq >= m->num_sequences))
-		return luaL_error (L, "viewanim: bad sequence");
+	{
+		lua_pushnil (L);
+		return 1;
+	}
 	if (seq != w->vseq || restart)
 	{
 		if (seq == w->vseq)
