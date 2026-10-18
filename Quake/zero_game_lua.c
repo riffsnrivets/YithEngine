@@ -870,7 +870,9 @@ static void ZL_PushHit (lua_State *L, edict_t *self, edict_t *attacker)
 	}
 	else
 		VectorCopy (self->v.origin, start);
-	if (te == self)
+	if (te == self && Zero_LagCompHit (self, pr_global_struct->trace_endpos, &group, &part, point, dir))
+		;	/* hit on the pose the shooter saw (lag compensation) */
+	else if (te == self)
 	{
 		VectorSubtract (pr_global_struct->trace_endpos, start, dir);
 		VectorNormalize (dir);

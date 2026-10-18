@@ -1609,6 +1609,7 @@ void SV_SpawnServer (const char *server)
 
 	Zero_SkelSvReset ();
 	Zero_PmoveNewMap ();
+	Zero_LagCompNewMap ();
 	Zero_GameMapStart (sv.name, sv.worldmodel->entities);
 
 	sv.active = true;

@@ -28,6 +28,9 @@ typedef struct zpred_s {
     int have_now, smooth_started;
     double replay_time; /* read-only command-start time for time-aware world callbacks */
     int replay_active;  /* true only while zpred_predict is calling zpm_move */
+    /* Engine integration (optional): called before each replayed command, e.g. to
+       carry the player on a moving platform the way the server's pushers will. */
+    void (*premove)(void *user, zpm_state_t *s, const zpm_cmd_t *cmd);
 } zpred_t;
 
 void zpred_init(zpred_t *p);

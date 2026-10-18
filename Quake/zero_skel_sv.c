@@ -22,6 +22,23 @@ zskel_model_t *Zero_SkelLibModel (qmodel_t *m);
 static int	sq_seq[MAX_EDICTS];
 static double	sq_start[MAX_EDICTS];
 static int	sq_valid[MAX_EDICTS];
+/* lag compensation: a past pose for the length of one shot, without touching the clock */
+static byte	ov_active[MAX_EDICTS];
+static int	ov_frame[MAX_EDICTS];
+static double	ov_time[MAX_EDICTS];
+
+void Zero_SkelSvOverride (edict_t *e, int frame, double seq_time)
+{
+	int n = NUM_FOR_EDICT (e);
+	ov_active[n] = 1;
+	ov_frame[n] = frame;
+	ov_time[n] = seq_time;
+}
+
+void Zero_SkelSvOverrideClear (edict_t *e)
+{
+	ov_active[NUM_FOR_EDICT (e)] = 0;
+}
 
 static zskel_pose_t	sv_pose[ZSKEL_MAX_BONES];
 static zskel_mat34_t	sv_model[ZSKEL_MAX_BONES];
@@ -50,6 +67,7 @@ static double ZSV_Time (edict_t *e)
 void Zero_SkelSvReset (void)
 {
 	memset (sq_valid, 0, sizeof (sq_valid));
+	memset (ov_active, 0, sizeof (ov_active));
 }
 
 int Zero_SkelSvFindSeq (edict_t *e, const char *name)
@@ -133,10 +151,13 @@ static void ZSV_XformDir (const float m[12], const float in[3], float out[3])
 static zskel_model_t *ZSV_Pose (edict_t *e)
 {
 	zskel_model_t *m = ZSV_Model (e);
-	int seq = (int) e->v.frame;
+	int n = NUM_FOR_EDICT (e);
+	int seq = ov_active[n] ? ov_frame[n] : (int) e->v.frame;
+	double t;
 	if (!m || seq < 0 || seq >= m->num_sequences || m->num_bones > ZSKEL_MAX_BONES)
 		return NULL;
-	if (zskel_eval_pose (m, seq, ZSV_Time (e), sv_pose) != ZSKEL_OK)
+	t = ov_active[n] ? ov_time[n] : ZSV_Time (e);
+	if (zskel_eval_pose (m, seq, t, sv_pose) != ZSKEL_OK)
 		return NULL;
 	if (zskel_build_matrices (m, sv_pose, sv_model, NULL) != ZSKEL_OK)
 		return NULL;

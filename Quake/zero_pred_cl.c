@@ -36,6 +36,7 @@ typedef struct
 	unsigned	seq;
 	zpm_cmd_t	cmd;
 	int		impulse;
+	float		vtime;		/* server time of the world on screen (lag compensation) */
 } zcl_sent_t;
 
 static struct
@@ -106,6 +107,54 @@ static trace_t ZCL_ClipModel (qmodel_t *model, const vec3_t origin, vec3_t start
 	return trace;
 }
 
+static double zcl_trace_time;
+extern cvar_t cl_zpreddbg;	/* server time the collision world is placed at */
+
+/* a brush entity's position at server time t: the last update, moved on by its
+   speed between the last two updates (lifts, doors), at most 0.3 s ahead */
+static void ZCL_BrushVelocity (entity_t *e, vec3_t vel)
+{
+	double dt = cl.mtime[0] - cl.mtime[1];
+	if (e->msgtime != cl.mtime[0] || !(dt > 0.001) || dt > 0.25)
+	{
+		vel[0] = vel[1] = vel[2] = 0;
+		return;
+	}
+	VectorSubtract (e->msg_origins[0], e->msg_origins[1], vel);
+	VectorScale (vel, (float) (1.0 / dt), vel);
+	if (VectorLength (vel) > 2000)
+		vel[0] = vel[1] = vel[2] = 0;	/* a jump, not a move */
+}
+
+static void ZCL_BrushOrigin (entity_t *e, vec3_t org)
+{
+	vec3_t	vel;
+	double	ahead = zcl_trace_time - cl.mtime[0];
+	ZCL_BrushVelocity (e, vel);
+	if (ahead < 0) ahead = 0;
+	if (ahead > 0.3) ahead = 0.3;
+	VectorMA (e->msg_origins[0], (float) ahead, vel, org);
+}
+
+/* zero_pred premove: the server's pushers carry a player standing on them */
+static void ZCL_PreMove (void *user, zpm_state_t *s, const zpm_cmd_t *c)
+{
+	(void) user;
+	zcl_trace_time = s->time + c->msec / 1000.0;	/* the lift has moved by the end of this command */
+	if ((s->flags & ZPM_FL_ONGROUND) && s->groundent > 0 && s->groundent < cl.num_entities)
+	{
+		entity_t	*e = &cl_entities[s->groundent];
+		vec3_t		vel;
+		if (e->model && e->model->type == mod_brush && e->model->name[0] == '*')
+		{
+			ZCL_BrushVelocity (e, vel);
+			VectorMA (s->origin, c->msec / 1000.0f, vel, s->origin);
+			if (cl_zpreddbg.value > 1)
+				Con_Printf ("carry t %.3f z %.2f vz %.1f\n", s->time, s->origin[2], vel[2]);
+		}
+	}
+}
+
 static void ZCL_Trace (void *user, const float start_[3], const float mins_[3], const float maxs_[3], const float end_[3], zpm_trace_t *out)
 {
 	vec3_t	start, end, mins, maxs, boxmins, boxmaxs;
@@ -126,15 +175,16 @@ static void ZCL_Trace (void *user, const float start_[3], const float mins_[3], 
 	{
 		entity_t	*e = &cl_entities[i];
 		qmodel_t	*m = e->model;
-		vec3_t		amin, amax;
+		vec3_t		amin, amax, org;
 		if (!m || m->type != mod_brush || m->name[0] != '*' || i == cl.viewentity || e->msgtime != cl.mtime[0])
 			continue;
-		VectorAdd (e->msg_origins[0], m->mins, amin);
-		VectorAdd (e->msg_origins[0], m->maxs, amax);
+		ZCL_BrushOrigin (e, org);
+		VectorAdd (org, m->mins, amin);
+		VectorAdd (org, m->maxs, amax);
 		if (boxmins[0] > amax[0] || boxmins[1] > amax[1] || boxmins[2] > amax[2]
 		 || boxmaxs[0] < amin[0] || boxmaxs[1] < amin[1] || boxmaxs[2] < amin[2])
 			continue;
-		tr = ZCL_ClipModel (m, e->msg_origins[0], start, mins, maxs, end);
+		tr = ZCL_ClipModel (m, org, start, mins, maxs, end);
 		if (tr.allsolid || tr.startsolid || tr.fraction < best.fraction)
 		{
 			qboolean was = best.startsolid;
@@ -215,6 +265,7 @@ qboolean Zero_ClPredParse (int subtype)
 	{
 		/* new map or new connection: start the command count again */
 		zpred_init (&zcl.pred);
+		zcl.pred.premove = ZCL_PreMove;
 		memset (zcl.sent, 0, sizeof (zcl.sent));
 		memset (zcl.predicted_seq, 0, sizeof (zcl.predicted_seq));
 		zcl.server = true;
@@ -241,8 +292,13 @@ qboolean Zero_ClPredParse (int subtype)
 		else if (e > 0.01)
 			zcl.errors_small++;
 		if (e > 0.01 && cl_zpreddbg.value)
-			Con_Printf ("zpred miss %u: %.2f units (server %.2f %.2f %.2f vel z %.1f flags %d)\n", ack, e,
-				s.origin[0], s.origin[1], s.origin[2], s.velocity[2], s.flags);
+		{
+			vec3_t gv = {0, 0, 0};
+			if (s.groundent > 0 && s.groundent < cl.num_entities)
+				ZCL_BrushVelocity (&cl_entities[s.groundent], gv);
+			Con_Printf ("zpred miss %u: %.2f units (server %.2f %.2f %.2f vel z %.1f flags %d ground %d gvz %.1f pred z %.2f)\n", ack, e,
+				s.origin[0], s.origin[1], s.origin[2], s.velocity[2], s.flags, s.groundent, gv[2], o[2]);
+		}
 		else
 			zcl.errors_exact++;
 	}
@@ -300,6 +356,15 @@ qboolean Zero_ClPredSendMove (const usercmd_t *cmd)
 	zcl.sent[3].seq = seq;
 	zcl.sent[3].cmd = c;
 	zcl.sent[3].impulse = impulse;
+	zcl.sent[3].vtime = (float) cl.time;
+	if (cl_zpreddbg.value >= 3 && (c.buttons & 1))
+	{
+		int i;
+		for (i = 1; i < cl.num_entities; i++)
+			if (cl_entities[i].model && cl_entities[i].model->type == mod_skel && cl_entities[i].msgtime == cl.mtime[0])
+				Con_Printf ("fire vtime %.3f: ent %d drawn at %.1f %.1f %.1f\n", cl.time, i,
+					cl_entities[i].origin[0], cl_entities[i].origin[1], cl_entities[i].origin[2]);
+	}
 	zcl.cmds++;
 
 	/* predicted position after this command, for the error statistic */
@@ -333,6 +398,7 @@ qboolean Zero_ClPredSendMove (const usercmd_t *cmd)
 		MSG_WriteShort (&buf, (int) s->cmd.upmove);
 		MSG_WriteByte (&buf, s->cmd.buttons);
 		MSG_WriteByte (&buf, s->impulse);
+		MSG_WriteFloat (&buf, s->vtime);
 	}
 	if (NET_SendUnreliableMessage (cls.netcon, &buf) == -1)
 	{
@@ -363,6 +429,7 @@ void Zero_ClPredApply (void)
 		int		k;
 		c.msec = (float) zcl.msec_acc;
 		VectorCopy (cl.viewangles, c.angles);
+		ZCL_PreMove (NULL, &x, &c);
 		zpm_move (&x, &c, &zcl.params, ZCL_Trace, ZCL_Contents, NULL);
 		for (k = 0; k < 3; k++)
 			o[k] += x.origin[k] - st.origin[k];

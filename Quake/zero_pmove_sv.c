@@ -14,6 +14,7 @@ sees no difference; z_svtrace shows the result is bit-identical to the old code.
 #include "quakedef.h"
 #include "zero_pmove.h"
 #include "zero_gameapi.h"
+#include "zero.h"
 
 cvar_t sv_zpmove = {"sv_zpmove", "1", CVAR_NONE};
 extern cvar_t sv_friction, sv_stopspeed, sv_gravity, sv_maxspeed, sv_accelerate, sv_edgefriction, sv_altnoclip;
@@ -257,7 +258,7 @@ void Zero_PmoveFrame (void)
 }
 
 /* one command, the whole player frame */
-static void ZPS_RunCommand (int clientnum, const zpm_cmd_t *c, int impulse)
+static void ZPS_RunCommand (int clientnum, const zpm_cmd_t *c, int impulse, double vtime)
 {
 	edict_t		*ent = host_client->edict;
 	double		dt, save_ft = host_frametime;
@@ -278,6 +279,7 @@ static void ZPS_RunCommand (int clientnum, const zpm_cmd_t *c, int impulse)
 		return;
 
 	dt = c->msec / 1000.0;
+	Zero_LagCompCommand (ent, vtime);	/* this command's shots see the world as the client did */
 	host_frametime = dt;
 	pr_global_struct->frametime = dt;
 	sv_player = ent;
@@ -318,6 +320,7 @@ static void ZPS_RunCommand (int clientnum, const zpm_cmd_t *c, int impulse)
 		pr_global_struct->self = EDICT_TO_PROG (ent);
 		ZG_Event (ZEV_PLAYER_POSTTHINK, ent, NULL);
 	}
+	Zero_LagCompCommand (NULL, 0);
 	host_frametime = save_ft;
 	pr_global_struct->frametime = save_qft;
 	zpsv[clientnum].moves++;
@@ -331,6 +334,7 @@ void Zero_PmoveReadMoves (void)
 	byte		epoch = MSG_ReadByte ();
 	zpm_cmd_t	c;
 	unsigned	seq;
+	double		vtime;
 
 	host_client->ping_times[host_client->num_pings % NUM_PING_TIMES] = sv.time - MSG_ReadFloat ();
 	host_client->num_pings++;
@@ -347,6 +351,7 @@ void Zero_PmoveReadMoves (void)
 		c.upmove = MSG_ReadShort ();
 		c.buttons = MSG_ReadByte () & 3;
 		impulse = MSG_ReadByte ();
+		vtime = MSG_ReadFloat ();
 		if (msg_badread || epoch != zc->epoch || !ZPS_Offered (clientnum))
 			continue;
 		if (zc->active && (int) (seq - zc->last) <= 0)
@@ -367,7 +372,7 @@ void Zero_PmoveReadMoves (void)
 		if (c.msec >= 1)
 		{
 			zc->budget -= c.msec;
-			ZPS_RunCommand (clientnum, &c, impulse);
+			ZPS_RunCommand (clientnum, &c, impulse, vtime);
 		}
 		if (!host_client->active)
 			return;

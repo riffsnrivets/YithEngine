@@ -693,6 +693,8 @@ if the tryents flag is set.
 traceline (vector1, vector2, tryents)
 =================
 */
+trace_t Zero_LagCompTrace (vec3_t v1, vec3_t v2, int nomonsters, edict_t *passent);	/* zero_lagcomp_sv.c */
+
 static void PF_traceline (void)
 {
 	float	*v1, *v2;
@@ -719,7 +721,7 @@ static void PF_traceline (void)
 	if (IS_NAN(v2[0]) || IS_NAN(v2[1]) || IS_NAN(v2[2]))
 		v2[0] = v2[1] = v2[2] = 0;
 
-	trace = SV_Move (v1, vec3_origin, vec3_origin, v2, nomonsters, ent);
+	trace = Zero_LagCompTrace (v1, v2, nomonsters, ent);	// Zero: SV_Move, against the past for a lagged shooter
 
 	pr_global_struct->trace_allsolid = trace.allsolid;
 	pr_global_struct->trace_startsolid = trace.startsolid;

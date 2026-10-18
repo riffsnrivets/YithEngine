@@ -80,6 +80,7 @@ void zpred_predict(zpred_t *p,const zpm_params_t *prm,zpm_trace_fn tr,zpm_conten
     for(i=1;i<=pending;i++) {
         unsigned seq=p->ack+i;
         p->replay_time=state.time; p->replay_active=1;
+        if(p->premove) p->premove(user,&state,&p->commands[seq&(ZPRED_CMDS-1)].cmd);
         zpm_move(&state,&p->commands[seq&(ZPRED_CMDS-1)].cmd,prm,tr,ct,user);
         p->replay_active=0;
         if(p->correction_pending && seq==p->correction_sequence) reconcile(p,&state);

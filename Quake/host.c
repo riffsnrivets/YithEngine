@@ -660,6 +660,7 @@ void Host_ServerFrame (void)
 	if (!sv.paused && (svs.maxclients > 1 || key_dest == key_game) && !Zero_SvTraceHold ())
 	{
 		SV_Physics ();
+		Zero_LagCompRecord ();	// Zero: where everything was, for compensated shots
 		Zero_SvTraceFrame ();	// Zero: behaviour trace (z_svtrace)
 	}
 
@@ -869,6 +870,7 @@ void Host_Init (void)
 	Zero_GameAPI_Init ();
 	Zero_PhysInit ();
 	Zero_PmoveInit ();
+	Zero_LagCompInit ();
 
 	Con_Printf ("Exe: " __TIME__ " " __DATE__ "\n");
 	Con_Printf ("%4.1f megabyte heap\n", host_parms->memsize/ (1024*1024.0));

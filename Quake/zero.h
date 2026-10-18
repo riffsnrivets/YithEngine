@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.6.0"
+#define ZERO_ENGINE_VERSION	"0.6.1"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -100,6 +100,12 @@ void		Zero_PmoveFrame (void);
 void		Zero_PmoveReadMoves (void);
 void		Zero_PmoveLegacyMove (void);
 void		Zero_PmoveWriteSnapshot (struct client_s *client, struct sizebuf_s *m);
+/* zero_lagcomp_sv.c: lag compensation */
+void		Zero_LagCompInit (void);
+void		Zero_LagCompNewMap (void);
+void		Zero_LagCompRecord (void);
+void		Zero_LagCompCommand (struct edict_s *shooter, double view_time);
+qboolean	Zero_LagCompHit (struct edict_s *e, const float endpos[3], int *group, const char **part, float point[3], float dir[3]);
 /* zero_pred_cl.c: client side prediction */
 void		Zero_ClPredInit (void);
 void		Zero_ClPredReset (void);
