@@ -3,14 +3,29 @@
 
 local game = {}
 local flash_until = 0
+local pickup, pickup_until = "", 0
+
+function game.init()
+  pickup, pickup_until, flash_until = "", 0, 0
+end
+game.shutdown = game.init
 
 function game.net(key, value)
+  if key == "pickup" then
+    pickup = tostring(value or "")
+    pickup_until = engine.time() + 1.5
+  end
   if key == "tokens" and tonumber(value) and tonumber(value) > 0 then
     flash_until = engine.time() + 0.6
   end
 end
 
 function game.draw(w, h, time)
+  if pickup ~= "" and time < pickup_until then
+    local y = math.max(4, h - 40)
+    engine.fill(5, y - 3, #pickup * 8 + 6, 14, 0, 0.55)
+    engine.text(8, y, pickup, true)
+  end
   local clip, reserve = tonumber(engine.net("ammo_clip")), tonumber(engine.net("ammo_reserve"))
   if clip and reserve then
     local ammo = ("%d / %d"):format(clip, reserve)

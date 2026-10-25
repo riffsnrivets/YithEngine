@@ -52,13 +52,13 @@ input(0,true,true); eq(#shots,3)
 -- Empty magazine automatically enters reload and conserves total ammo.
 for i=4,12 do input(.25,true,true) end
 eq(#shots,12); eq(net[101].ammo_clip,0)
-input(.25); phase("reload"); eq(net[101].ammo_reserve,48)
+input(.25); phase("reload"); eq(net[101].ammo_reserve,24)
 input(1.599); phase("reload"); input(.001); phase("idle")
-eq(net[101].ammo_clip,12); eq(net[101].ammo_reserve,36)
+eq(net[101].ammo_clip,12); eq(net[101].ammo_reserve,12)
 -- Manual partial reload uses animation duration when available.
 input(0,true,true); input(.25); durations.reload=.7
 input(0,false,false,20); phase("reload"); input(.699); phase("reload")
-input(.001); phase("idle"); eq(net[101].ammo_reserve,35)
+input(.001); phase("idle"); eq(net[101].ammo_reserve,11)
 -- Switch must finish firing before holster, then draw next model.
 reset(); input(.35); input(0,true,true); input(.1,false,false,1)
 phase("fire"); input(.15); phase("holster")
@@ -97,8 +97,8 @@ reset(); input(.35); input(0,true,true); input(.25,false,false,20); input(.5)
 local reloadsave=W.save_state(); now=1000; W.load_state(reloadsave)
 input(1.099,false,false,0,1000); phase("reload")
 input(.001,false,false,0,1000); phase("idle")
-eq(net[101].ammo_clip,12); eq(net[101].ammo_reserve,47)
-input(5,false,false,0,1000); eq(net[101].ammo_reserve,47)
+eq(net[101].ammo_clip,12); eq(net[101].ammo_reserve,23)
+input(5,false,false,0,1000); eq(net[101].ammo_reserve,23)
 -- Selecting during reload queues a holster after the ammo transfer.
 reset(); input(.35); input(0,true,true); input(.25,false,false,20)
 input(.1,false,false,1); phase("reload"); input(1.5); phase("holster")
@@ -146,7 +146,7 @@ end
 eq(type(game.classes.lua_token),"function")
 eq(type(game.classes.monster_soldier_lua),"function")
 game.player_join(103); eq(net[103].tokens,0); eq(net[103].ammo_clip,12)
-local state=game.save(); eq(state.weapons.version,1); eq(type(state.soldiers),"table")
+local state=game.save(); eq(state.weapons.version,2); eq(type(state.soldiers),"table")
 game.player_leave(103); eq(W.players[103],nil)
 -- Slot mapping survives an actual entity-id change on load.
 local remap=W.save_state()

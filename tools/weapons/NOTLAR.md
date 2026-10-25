@@ -140,3 +140,12 @@ artan/geri zaman damgası, örnek oyun kancaları ve jetonsuz/jetonlu HUD.
 
 Bu testler gerçek motor on_hit/lagcomp/viewmodel uygulamasını veya varlıkların
 varlığını doğrulamaz. Bunlar 0.6.3 entegrasyonunda ayrıca kabul edilmelidir.
+
+## Depoda çalıştırma (25 Ekim 2026, Görev Y ile birlikte)
+
+MSVC gerekmez; MSYS2 MinGW64 gcc ile, depodaki Lua kaynaklarından:
+
+    gcc -O2 -w -IQuake/lua54 -include string.h tools/weapons/lua_test_runner.c Quake/lua54/l*.c -o runner.exe -lm
+    cd sdk/example_lua && ../../runner.exe ../../tools/weapons/test_weapons.lua && ../../runner.exe ../../tools/weapons/test_pickups.lua
+
+Beklenen: 1794 silah + 316 pickup kontrolü PASS. Yerden alma sistemi: `NOTLAR_pickups.md` (Görev Y).

@@ -7,7 +7,10 @@ local coins   = require("coins")
 local soldier = require("soldier")
 
 local weapons = require("weapons")
+local pickups = require("pickups")
 local game = { classes = {} }
+-- Set legacy=false before map parsing to leave stock QC weapon/ammo classes alone.
+pickups.install(game.classes, {legacy=true, custom_models=false})
 local score = {}          -- player id -> points
 local total = 0
 local tokens = {}         -- live token id -> {x, y, z}
@@ -34,6 +37,7 @@ end
 
 function game.precache(mapname)
   weapons.precache()
+  pickups.precache()
   engine.precache_model("progs/armor.mdl")
   engine.precache_sound("weapons/pkup.wav")
   engine.precache_sound("misc/talk.wav")
@@ -42,6 +46,7 @@ end
 
 function game.map_start(mapname)
   weapons.reset()
+  pickups.map_start()
   soldier.reset()
   local from_map = placed
   placed = {}
@@ -109,7 +114,8 @@ function game.save()
     left     = left,
     slots    = slots,
     soldiers = soldier.save_state(),
-    weapons = weapons.save_state()
+    weapons = weapons.save_state(),
+    pickups = pickups.save_state()
   }
 end
 
@@ -123,6 +129,7 @@ function game.load(data)
   end
   soldier.load_state(data.soldiers)
   weapons.load_state(data.weapons)
+  pickups.load_state(data.pickups)
   engine.net_set(0, "tokens_total", total)
 end
 
@@ -141,6 +148,15 @@ game.classes.lua_soldier = game.classes.monster_soldier_lua
 
 function game.player_input(player, input)
   weapons.player_input(player, input)
+  local n = input.impulse or 0
+  -- 0.6.3 forwards unconsumed impulses to QC. Keep weapon selection in Lua,
+  -- but preserve stock cheat impulses 9/255 unless slot 9 is explicitly defined.
+  return (n >= 1 and n <= 8) or (n == 9 and weapons.definitions[9] ~= nil)
+    or n == 10 or n == 12 or n == 20
+end
+
+function game.player_spawn(player)
+  weapons.player_spawn(player)
 end
 
 return game

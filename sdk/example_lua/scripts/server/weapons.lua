@@ -40,10 +40,15 @@ end
 function M.reset() M.players = {} end
 function M.join(p)
   if M.players[p] then return end
-  local s = { selected = 2, phase = "draw", clock = engine.time(), ammo = {}, swing = 0 }
+  local s = { selected = 2, phase = "draw", clock = engine.time(), ammo = {}, owned = {}, swing = 0 }
   for slot = 1, 9 do
     local d = M.definitions[slot]
-    if d then s.ammo[slot] = {clip = d.magazine, reserve = d.reserve} end
+    if d then
+      local initial = slot == 1 or slot == 2
+      s.owned[slot] = initial or nil
+      s.ammo[slot] = {clip = d.magazine and (initial and d.magazine or 0),
+        reserve = d.magazine and (initial and d.reserve or 0)}
+    end
   end
   M.players[p] = s
   engine.viewmodel(p, M.definitions[s.selected].model)
@@ -51,6 +56,41 @@ function M.join(p)
   publish(p, s)
 end
 function M.leave(p) M.players[p] = nil end
+function M.has(p, slot)
+  local s = M.players[p]
+  return s ~= nil and s.owned[slot] == true
+end
+function M.give_ammo(p, slot, n)
+  local d = M.definitions[slot]
+  if not d or not d.magazine then return 0 end
+  assert(type(n) == "number" and n >= 0 and n < math.huge, "invalid ammo amount")
+  M.join(p)
+  local s = M.players[p]
+  local a = s.ammo[slot]
+  local taken = math.min(math.floor(n), math.max(0, d.max_reserve - a.reserve))
+  a.reserve = a.reserve + taken
+  if s.selected == slot then publish(p, s) end
+  return taken
+end
+-- Returns (newly_owned, ammo_added). A new gun comes with one loaded magazine;
+-- duplicate guns contribute pickup_ammo to reserve, never refill the magazine.
+function M.give_weapon(p, slot)
+  local d = M.definitions[slot]
+  if not d then return false, 0 end
+  M.join(p)
+  local s = M.players[p]
+  if s.owned[slot] then return false, M.give_ammo(p, slot, d.pickup_ammo or 0) end
+  s.owned[slot] = true
+  local a = s.ammo[slot]
+  local n = d.magazine and math.max(0, d.magazine - a.clip) or 0
+  if d.magazine then a.clip = a.clip + n end
+  if s.selected == slot then publish(p, s) end
+  return true, n
+end
+function M.player_spawn(p)
+  if engine.cvar("deathmatch") ~= 0 then M.leave(p) end
+  M.join(p)
+end
 local function reload(p, s, at)
   local d, a = M.definitions[s.selected], s.ammo[s.selected]
   if d.magazine and a.clip < d.magazine and a.reserve > 0 then
@@ -87,12 +127,12 @@ local function advance(p, s, now)
   end
 end
 local function select_slot(s, impulse)
-  if impulse >= 1 and impulse <= 9 then return M.definitions[impulse] and impulse end
+  if impulse >= 1 and impulse <= 9 then return M.definitions[impulse] and s.owned[impulse] and impulse end
   if impulse == 10 or impulse == 12 then
     local step = impulse == 10 and 1 or -1
     for n = 1, 9 do
       local slot = (s.selected - 1 + step * n) % 9 + 1
-      if M.definitions[slot] then return slot end
+      if M.definitions[slot] and s.owned[slot] then return slot end
     end
   end
 end
@@ -130,16 +170,17 @@ function M.player_input(p, input)
   publish(p, s)
 end
 function M.save_state()
-  local out = {version = 1, slots = {}}
+  local out = {version = 2, slots = {}}
   for p, s in pairs(M.players) do
     local slot = engine.slot(p)
     if slot then
-      local a = {}
+      local a, owned = {}, {}
       for k, v in pairs(s.ammo) do a[k] = {clip = v.clip, reserve = v.reserve} end
+      for k, v in pairs(s.owned) do owned[k] = v end
       out.slots[slot] = {selected = s.selected, phase = s.phase, pending = s.pending,
         remaining = math.max(0, s.until_time - s.clock),
         hit_remaining = s.hit_at and math.max(0, s.hit_at - s.clock),
-        click_remaining = math.max(0, (s.click_at or 0) - s.clock), ammo = a, swing = s.swing}
+        click_remaining = math.max(0, (s.click_at or 0) - s.clock), ammo = a, owned = owned, swing = s.swing}
     end
   end
   return out
@@ -147,7 +188,7 @@ end
 function M.load_state(data)
   M.reset()
   if not data then return end
-  assert(data.version == 1, "unsupported weapons save version")
+  assert(data.version == 1 or data.version == 2, "unsupported weapons save version")
   for slot, v in pairs(data.slots or {}) do
     local p = engine.player(tonumber(slot))
     if p then
@@ -156,8 +197,11 @@ function M.load_state(data)
       local s = {selected = v.selected, phase = v.phase, pending = v.pending,
         clock = now, until_time = now + v.remaining,
         hit_at = v.hit_remaining and now + v.hit_remaining,
-        click_at = now + v.click_remaining, ammo = {}, swing = v.swing}
+        click_at = now + v.click_remaining, ammo = {}, owned = {}, swing = v.swing}
       for k, a in pairs(v.ammo) do s.ammo[k] = {clip = a.clip, reserve = a.reserve} end
+      for k in pairs(s.ammo) do
+        if data.version == 1 or (v.owned and v.owned[k]) then s.owned[k] = true end
+      end
       M.players[p] = s
       engine.viewmodel(p, M.definitions[s.selected].model)
       local seq = s.phase == "fire" and M.definitions[s.selected].hit_delay
