@@ -1,0 +1,17 @@
+{
+  "fteqcc": null,
+  "claude_model": "sonnet",
+  "inceleme_model": "opus",
+  "inceleme_matrisi": {
+    "agy": [
+      "codex",
+      "claude"
+    ],
+    "codex": [
+      "claude"
+    ],
+    "claude": [
+      "codex"
+    ]
+  }
+}
