@@ -13,7 +13,7 @@ Her varlığın tek sahibi vardır: Lua, QuakeC'nin varlığına yazamaz, okuyab
 | `game.tick(time, dt)` | her sunucu karesi, QuakeC StartFrame'den sonra |
 | `game.player_join(p)` / `game.player_leave(p)` | oyuncu girişi / çıkışı |
 | `game.map_end()` | harita kapanırken |
-| `game.classes["sinif"] = function(id)` | haritada QuakeC'nin bilmediği sınıfı sahiplen |
+| `game.classes["sinif"] = function(id)` | haritadaki sınıfı sahiplen; QuakeC'de aynı adlı spawn fonksiyonu olsa da Lua önce gelir |
 | `game.save()` → tablo | kayıtta; sadece düz veri (tablo, metin, sayı, mantıksal) |
 | `game.load(veri)` | kayıt yüklenince; Lua varlıklarını bu yeniden kurar |
 

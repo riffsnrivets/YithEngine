@@ -1082,11 +1082,14 @@ void ED_LoadFromFile (const char *data)
 			continue;
 		}
 
+	// Zero: a class registered by a Lua server script wins over QuakeC, so Lua can replace
+	// classic map items (weapon_supershotgun...); unregistered classes take the QC path below
+		if (ZeroLua_ClaimSpawn (ent, classname))
+			continue;
+
 	// look for the spawn function
 		func = ED_FindFunction (classname);
 
-		if (!func && ZeroLua_ClaimSpawn (ent, classname))	// Zero: a Lua server script owns this class
-			continue;
 		if (!func)
 		{
 			Con_SafePrintf ("No spawn function for:\n"); //johnfitz -- was Con_Printf

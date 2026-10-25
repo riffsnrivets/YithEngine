@@ -1768,7 +1768,7 @@ static void ZL_Open (void)
 	Con_DPrintf ("Lua server context: %u KiB after load\n", (unsigned) (zl.mem >> 10));
 }
 
-/* pr_edict.c: QC has no spawn function for this map entity -- does Lua want it? */
+/* pr_edict.c, before QC's spawn function lookup: does Lua want this map entity? */
 qboolean ZeroLua_ClaimSpawn (edict_t *ent, const char *classname)
 {
 	zentity_t id;
