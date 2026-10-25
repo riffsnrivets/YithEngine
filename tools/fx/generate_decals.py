@@ -13,7 +13,8 @@ Generates:
    - True 16x16 art resolution per cell, scaled 4x nearest-neighbor (each art pixel = 4x4 block).
    - Outer 4 pixels (1 art pixel border) of every 64x64 cell are 100% transparent.
    - All RGB colors strictly from id1/gfx/palette.lmp indices 0..223 (no fullbrights 224..255).
-   - 1-bit alpha only (0 or 255).
+   - 1-bit alpha only (0 or 255), except the scorch cell: scorch_cell.py rewrites it with
+     soot density as alpha (the engine draws scorch with a darkening blend).
    - Asymmetrical silhouettes & dithered/pixel-notched edges.
 
 2. zero_decals_preview.png:
@@ -266,11 +267,11 @@ def validate_zero_decals(img_path, palette):
             r, g, b, a = px[x, y]
             cell_idx = x // 64
             cx = x % 64
-            assert a in (0, 255), f"Non-1-bit alpha {a} at ({x},{y})"
+            assert a in (0, 255) or cell_idx == 2, f"Non-1-bit alpha {a} at ({x},{y})"
             # 2. Check outer 4-pixel transparent margin on every 64x64 cell
             if cx < 4 or cx >= 60 or y < 4 or y >= 60:
                 assert a == 0, f"Margin violation in cell {cell_idx} at ({cx},{y}): alpha={a}"
-            if a == 255:
+            if a == 255 and cell_idx != 2:
                 assert (r, g, b) in valid_rgb, (
                     f"Color {(r, g, b)} at ({x},{y}) not in Quake palette[0..223]! "
                     f"(In fullbrights? {(r, g, b) in fullbright_rgb})"
@@ -382,6 +383,8 @@ def build_preview(atlas, cells, palette):
 def main():
     palette = load_quake_palette(PAK0_PATH)
     atlas, cells = build_zero_decals(palette)
+    import scorch_cell
+    scorch_cell.patch(OUT_DECALS)
     validate_zero_decals(OUT_DECALS, palette)
     build_preview(atlas, cells, palette)
 

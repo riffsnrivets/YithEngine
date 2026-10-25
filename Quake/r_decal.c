@@ -40,6 +40,7 @@ typedef struct {
 	msurface_t *surface;
 	vec3_t origin, angles, basis[3], center, normal;
 	byte scale;
+	int kind;
 	int count;
 	zd_vertex_t vertices[ZD_VERTS];
 } zd_decal_t;
@@ -71,7 +72,7 @@ static double zd_lasttime;
 static byte zd_atlas_pixels[ZD_ATLAS_W * ZD_ATLAS_H * 4];
 static gltexture_t *zd_atlas;
 static GLuint zd_program;
-static GLint zd_ps1loc = -1, zd_pixloc = -1;
+static GLint zd_ps1loc = -1, zd_pixloc = -1, zd_darkloc = -1;
 static int zd_atlas_style = -1;
 
 static int ZD_Budget (void)
@@ -243,7 +244,7 @@ static qboolean ZD_Create (const zd_hit_t *hit, int kind, float size)
 	int fan, i, j, k, n, slot = -1, active = 0, budget = ZD_Budget();
 	if (!budget || !hit->surface || !ZD_Surface(hit->surface)) return false;
 	memset(&temp, 0, sizeof(temp));
-	temp.owner = hit->owner; temp.model = hit->model; temp.surface = hit->surface;
+	temp.owner = hit->owner; temp.model = hit->model; temp.surface = hit->surface; temp.kind = kind;
 	VectorCopy(hit->point, temp.center);
 	VectorScale(hit->surface->plane->normal, (hit->surface->flags & SURF_PLANEBACK) ? -1 : 1, temp.normal);
 	if (fabs(temp.normal[2]) > 0.9f) { axis[0] = 1; axis[2] = 0; }
@@ -413,22 +414,24 @@ void R_Decals_CreateShaders (void)
 		"void main(){ gl_Position = Ps1.x>0.5 ? Clip : gl_ModelViewProjectionMatrix*vec4(Position,1.0);\n"
 		"TexCoord=UV; AffTex=vec3(UV*gl_Position.w,gl_Position.w); Tint=Color; Depth=gl_Position.w; }\n";
 	const GLchar *fs =
-		"#version 110\nuniform sampler2D Atlas; uniform vec4 Ps1; uniform float Pix;\n"
+		"#version 110\nuniform sampler2D Atlas; uniform vec4 Ps1; uniform float Pix; uniform float Dark;\n"
 		"varying vec2 TexCoord; varying vec3 AffTex; varying vec4 Tint; varying float Depth;\n"
 		"float b2(vec2 a){a=floor(a);return fract(dot(a,vec2(0.5,a.y*0.75)));}\n"
 		"void main(){ vec2 uv=Ps1.x>0.5 ? AffTex.xy/AffTex.z : TexCoord; vec4 t=texture2D(Atlas,uv); vec4 c=t*Tint;\n"
-		"if(Pix>0.5){ if(t.a<0.5 || Tint.a<=b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy)) discard; c.a=1.0; }\n"
 		"float f=gl_Fog.end>2.0 ? (gl_Fog.end-Depth)*gl_Fog.scale : exp(-gl_Fog.density*gl_Fog.density*Depth*Depth);\n"
+		"if(Dark>0.5){ gl_FragColor=vec4(0.0,0.0,0.0,t.a*Tint.a*clamp(f,0.0,1.0)); return; }\n"	/* soot: blend darkens */
+		"if(Pix>0.5){ if(t.a<0.5 || Tint.a<=b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy)) discard; c.a=1.0; }\n"
 		"c.rgb=mix(gl_Fog.color.rgb,c.rgb,clamp(f,0.0,1.0));\n"
 		"if(Ps1.x>0.5) c.rgb=floor(c.rgb*Ps1.w+b2(gl_FragCoord.xy*0.5)*0.25+b2(gl_FragCoord.xy))/Ps1.w;\n"
 		"gl_FragColor=c; }\n";
-	zd_program=0; zd_ps1loc=-1; zd_pixloc=-1;
+	zd_program=0; zd_ps1loc=-1; zd_pixloc=-1; zd_darkloc=-1;
 	if (!gl_glsl_alias_able) return; /* same capability gate as the world's PS1 shader */
 	zd_program=GL_CreateProgram(vs,fs,Q_COUNTOF(bindings),bindings);
 	if (zd_program) {
 		GLint atlas = GL_GetUniformLocation(&zd_program,"Atlas");
 		zd_ps1loc=GL_GetUniformLocation(&zd_program,"Ps1");
 		zd_pixloc=GL_GetUniformLocation(&zd_program,"Pix");
+		zd_darkloc=GL_GetUniformLocation(&zd_program,"Dark");
 		if (zd_program) { GL_UseProgramFunc(zd_program); GL_Uniform1iFunc(atlas,0); GL_UseProgramFunc(0); }
 	}
 }
@@ -452,6 +455,24 @@ static void ZD_Palettize (byte *p)
 	memcpy(p,&d_8to24table[best],3);
 }
 
+/* Scorch marks are drawn with a darkening blend (wall *= 1 - alpha): alpha is soot density,
+   so the wall stays visible under the mark. Same formula as tools/fx/scorch_cell.py.
+   (ax,ay) 0..13 inside the 1-pixel border; quantise picks one of a few pixel-art levels. */
+static float ZD_ScorchDensity (int ax, int ay, qboolean quantise)
+{
+	static const float levels[6] = {0, 0.18f, 0.38f, 0.58f, 0.76f, 0.88f};
+	float dx=ax-6.5f, dy=ay-6.5f, r=sqrtf(dx*dx+dy*dy)/6.5f, ang=atan2f(dy,dx);
+	float n=ZD_Noise(ax+1,ay+1,9)/255.0f, d, best;
+	float rays=0.5f+0.5f*sinf(ang*7+1.1f)*0.8f+0.2f*sinf(ang*3-0.6f);
+	float reach=0.72f+0.30f*rays+0.08f*n;
+	int i;
+	if (ax<0 || ax>13 || ay<0 || ay>13 || r>=reach) return 0;
+	d=0.90f*(1-powf(r/reach,1.15f))*(0.88f+0.12f*n)+0.06f;
+	if (!quantise) return CLAMP(0,d,0.9f);
+	for (best=levels[0],i=1;i<6;i++) if (fabsf(levels[i]-d)<fabsf(best-d)) best=levels[i];
+	return best;
+}
+
 /* Pixel style: 14x14 "art pixels" per mark (each art pixel = 4x4 atlas texels, inside the
    4-texel gutter), Quake palette colours, 1-bit alpha with dithered ragged edges. */
 static void ZD_PixelArt (int kind, byte *cell /* 64x64 RGBA inside the atlas, row stride ZD_ATLAS_W*4 */)
@@ -472,13 +493,10 @@ static void ZD_PixelArt (int kind, byte *cell /* 64x64 RGBA inside the atlas, ro
 			if (r<lobes) { c[0]=(byte)(96+(n&31)); c[1]=(byte)(6+(n&7)); c[2]=(byte)(4+(n&7)); c[3]=255; }
 			else if (n>246 && r<6.8f) { c[0]=120; c[1]=10; c[2]=8; c[3]=255; }	/* droplets */
 		} else {
-			float t=(r-4.0f)/2.8f;
-			if (t<(n/255.0f)) {	/* solid core, dithered falloff */
-				byte v=(byte)(r<2.5f ? 10 : 18+(n&15));
-				c[0]=v+6; c[1]=v+3; c[2]=v; c[3]=255;
-			}
+			float d=ZD_ScorchDensity(ax,ay,true);
+			if (d>0) { c[0]=24; c[1]=18; c[2]=12; c[3]=(byte)(d*255+0.5f); }
 		}
-		if (c[3]) ZD_Palettize(c);
+		if (c[3] && kind!=ZDECAL_SCORCH) ZD_Palettize(c);	/* scorch colour is unused (darkening blend) */
 		for (y=0;y<4;y++) for (x=0;x<4;x++)
 			memcpy(cell+(((4+ay*4+y)*ZD_ATLAS_W)+(4+ax*4+x))*4,c,4);
 	}
@@ -520,7 +538,14 @@ static void ZD_Atlas (void)
 		hash=(hash^(hash>>7))*15731u; noise=(hash&255)/255.0f;
 		if (kind==ZDECAL_BULLET) { a=CLAMP(0,(0.8f-r)*3,1)*(0.6f+noise*0.4f); p[0]=p[1]=p[2]=(byte)(20+noise*24); }
 		else if (kind==ZDECAL_BLOOD) { a=CLAMP(0,(0.85f+noise*0.12f-r)*4,1); p[0]=(byte)(100+noise*40); p[1]=5; p[2]=9; }
-		else { a=CLAMP(0,(1-r)*1.6f,1)*(0.5f+noise*0.5f); p[0]=24; p[1]=20; p[2]=16; }
+		else {	/* smooth density field sampled between the art pixels */
+			float fx=(x-4)/4.0f-0.5f, fy=(y-4)/4.0f-0.5f;
+			int ix=(int)floorf(fx), iy=(int)floorf(fy); float tx=fx-ix, ty=fy-iy;
+			float d00=ZD_ScorchDensity(ix,iy,false), d10=ZD_ScorchDensity(ix+1,iy,false);
+			float d01=ZD_ScorchDensity(ix,iy+1,false), d11=ZD_ScorchDensity(ix+1,iy+1,false);
+			a=(d00*(1-tx)+d10*tx)*(1-ty)+(d01*(1-tx)+d11*tx)*ty;
+			p[0]=24; p[1]=18; p[2]=12; p[3]=(byte)(a*255); continue;
+		}
 		p[3]=(byte)(a*220);
 	}
 	zd_atlas=TexMgr_LoadImage(NULL,"zero_decal_atlas",ZD_ATLAS_W,ZD_ATLAS_H,SRC_RGBA,zd_atlas_pixels,
@@ -529,7 +554,7 @@ static void ZD_Atlas (void)
 
 void R_Decals_Draw (void)
 {
-	int i,j,k,n=0,active=0,order[ZD_MAX],ordered=0,budget=ZD_Budget();
+	int i,j,k,n=0,nscorch=0,pass,active=0,order[ZD_MAX],ordered=0,budget=ZD_Budget();
 	float mv[16],pr[16],mvp[16],gridx=1,gridy=1;
 	qboolean ps1 = zd_program && z_ps1.value;
 	qboolean pixel = !z_fx_style.value;
@@ -560,8 +585,12 @@ void R_Decals_Draw (void)
 		j=ordered; while(j>0 && zd_pool[order[j-1]].serial>zd_pool[i].serial) { order[j]=order[j-1]; j--; }
 		order[j]=i; ordered++;
 	}
+	/* Scorch marks first (darkening blend), then bullet holes and blood over the soot. */
+	for (pass=0;pass<2;pass++) {
+	if (pass) nscorch=n;
 	for (i=0;i<ordered;i++) {
 		zd_decal_t *d=&zd_pool[order[i]]; vec3_t world,normal,rel; float rgb[3],alpha=1;
+		if ((d->kind==ZDECAL_SCORCH) != !pass) continue;
 		if (d->owner) {
 			qboolean visible=false;
 			if (!r_drawentities.value) continue;
@@ -585,24 +614,16 @@ void R_Decals_Draw (void)
 		}
 		zd_visible++;
 	}
+	}
 	if (!n) return;
 	ZD_Atlas(); GL_DisableMultitexture(); GL_SelectTexture(GL_TEXTURE0_ARB); GL_Bind(zd_atlas);
 	GL_ClearBufferBindings();
 	if (GL_ClientActiveTextureFunc) GL_ClientActiveTextureFunc(GL_TEXTURE0_ARB);
-	/* pixel style: hard edges, no blending (cheaper fill on old GPUs); the GLSL path fades
-	   with an ordered dither, the fixed-function path with a plain alpha test */
-	if (pixel) {
-		glDisable(GL_BLEND);
-		if (zd_program) glDisable(GL_ALPHA_TEST); else { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER,0.5f); }
-	} else {
-		glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_ALPHA_TEST);
-	}
 	glDepthMask(GL_FALSE);
 	glDisable(GL_CULL_FACE); glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_MODULATE);
 	GL_PolygonOffset(-1);
 	if (zd_program) {
 		GL_UseProgramFunc(zd_program); Zero_SetPS1Uniform(zd_ps1loc);
-		if (zd_pixloc>=0) GL_Uniform1fFunc(zd_pixloc,pixel ? 1.0f : 0.0f);
 		for(i=0;i<4;i++) GL_EnableVertexAttribArrayFunc(i);
 		GL_VertexAttribPointerFunc(0,3,GL_FLOAT,GL_FALSE,sizeof(zd_drawvert_t),zd_batch[0].xyz);
 		GL_VertexAttribPointerFunc(1,2,GL_FLOAT,GL_FALSE,sizeof(zd_drawvert_t),zd_batch[0].uv);
@@ -614,12 +635,35 @@ void R_Decals_Draw (void)
 		glTexCoordPointer(2,GL_FLOAT,sizeof(zd_drawvert_t),zd_batch[0].uv);
 		glColorPointer(4,GL_UNSIGNED_BYTE,sizeof(zd_drawvert_t),zd_batch[0].rgba);
 	}
-	glDrawArrays(GL_TRIANGLES,0,n); zd_draws=1;
+	if (nscorch) {	/* soot: wall *= 1 - alpha, in both styles (one blend, cheap on old GPUs) */
+		glEnable(GL_BLEND); glBlendFunc(GL_ZERO,GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_ALPHA_TEST);
+		if (zd_program) {
+			if (zd_pixloc>=0) GL_Uniform1fFunc(zd_pixloc,0.0f);
+			if (zd_darkloc>=0) GL_Uniform1fFunc(zd_darkloc,1.0f);
+		}
+		glDrawArrays(GL_TRIANGLES,0,nscorch); zd_draws++;
+	}
+	if (n>nscorch) {
+		/* pixel style: hard edges, no blending (cheaper fill on old GPUs); the GLSL path fades
+		   with an ordered dither, the fixed-function path with a plain alpha test */
+		if (pixel) {
+			glDisable(GL_BLEND);
+			if (zd_program) glDisable(GL_ALPHA_TEST); else { glEnable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER,0.5f); }
+		} else {
+			glEnable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA); glDisable(GL_ALPHA_TEST);
+		}
+		if (zd_program) {
+			if (zd_pixloc>=0) GL_Uniform1fFunc(zd_pixloc,pixel ? 1.0f : 0.0f);
+			if (zd_darkloc>=0) GL_Uniform1fFunc(zd_darkloc,0.0f);
+		}
+		glDrawArrays(GL_TRIANGLES,nscorch,n-nscorch); zd_draws++;
+	}
 	if (zd_program) { for(i=0;i<4;i++) GL_DisableVertexAttribArrayFunc(i); GL_UseProgramFunc(0); }
 	else { glDisableClientState(GL_COLOR_ARRAY); glDisableClientState(GL_TEXTURE_COORD_ARRAY); glDisableClientState(GL_VERTEX_ARRAY); }
 	GL_PolygonOffset(0); if(gl_cull.value) glEnable(GL_CULL_FACE);
 	if (pixel && !zd_program) { glDisable(GL_ALPHA_TEST); glAlphaFunc(GL_GREATER,0.666f); }
-	glDepthMask(GL_TRUE); glDisable(GL_BLEND); glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE); glColor4f(1,1,1,1);
+	glDepthMask(GL_TRUE); glDisable(GL_BLEND); glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
+	glTexEnvf(GL_TEXTURE_ENV,GL_TEXTURE_ENV_MODE,GL_REPLACE); glColor4f(1,1,1,1);
 }
 
 static void ZD_Test_f (void)
