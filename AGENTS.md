@@ -65,5 +65,8 @@ baglam: C:/a/*.md      # baz'sız görevlerde işçiye kopyalanacak bağlam dosy
 izin: ^blender\b.*     # agy için ek komut izni kalıpları (;; ile ayrılır)
 inceleyici: codex      # yöneticinin varsayılan seçimi (matrise uymalı)
 goruntuler: *.png      # inceleyiciye görüntü olarak verilecek çıktılar
+model: gpt-6-mini      # isteğe bağlı: bu görevde işçi modeli (codex: -m, claude: --model)
+efor: low              # isteğe bağlı: Codex düşünme seviyesi minimal|low|medium|high|xhigh
+inceleme_efor: low     # isteğe bağlı: Codex inceleyicinin düşünme seviyesi
 ---
 ```

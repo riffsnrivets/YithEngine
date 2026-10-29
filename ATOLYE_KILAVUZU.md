@@ -94,6 +94,9 @@ baglam: C:/a/*.md; C:/b/not.md   # baz'sız görevde işçiye kopyalanacak okuma
 izin: ^blender\b.* ;; ^python\s+render\.py$   # agy için ek komut izni (regex, ";;" ile ayrılır)
 inceleyici: claude     # varsayılan inceleyici (matrise uymalı)
 goruntuler: *.png      # inceleyiciye görüntü olarak verilecek çıktılar
+model: gpt-6-mini      # isteğe bağlı: bu görevde işçi modeli (codex: -m, claude: --model)
+efor: low              # isteğe bağlı: Codex düşünme seviyesi minimal|low|medium|high|xhigh
+inceleme_efor: low     # isteğe bağlı: Codex inceleyicinin düşünme seviyesi
 ---
 
 # Başlık
@@ -204,6 +207,9 @@ Yazılmayan her anahtar aracın varsayılanından gelir.
 | `codex`, `agy`, `claude` | PATH'ten | Araç yolları |
 | `fteqcc` | — | QuakeC derleyicisi |
 | `claude_model` | `sonnet` | Claude işçinin modeli |
+| `codex_model` | — | Codex işçi/inceleyici modeli; boşsa Codex'in kendi ayarı (`~/.codex/config.toml`) |
+| `codex_efor` | — | Codex işçinin düşünme seviyesi (`minimal`…`xhigh`); boşsa Codex ayarı |
+| `codex_inceleme_efor` | `low` | Codex inceleyicinin düşünme seviyesi |
 | `inceleme_model` | `opus` | Claude inceleyicinin modeli |
 | `inceleme_matrisi` | §6 | İşi yapan → inceleyebilecekler |
 | `zaman_asimi_sn` | 1800 | Tur üst sınırı |
@@ -226,6 +232,12 @@ Yazılmayan her anahtar aracın varsayılanından gelir.
 | "X işini Y inceleyemez" | Matris dışı çift | Başka inceleyici seç ya da `inceleme_matrisi`'ni değiştir |
 
 ---
+
+## 11b. Kota ve aynı anda çalışma (1.1.0)
+
+- **Model/efor**: kota çabuk bitiyorsa `ayarlar.json`'da `codex_efor` düşür ya da görev başına `efor:`/`model:` ver. Basit işler ve incelemeler `low` ile yeter; zor model/geometri işlerine `medium`/`high`.
+- **Kota**: Codex "usage limit" verirse tur **otomatik olarak sayımdan düşer** (`tur-N-kota-K` klasörü, `iptal_turlar` kaydı, yenilenme saati `neden` alanında), görev `bekliyor`a döner. İnceleme kota yüzünden düşerse dağıtıcı bunu söyler; sonra yeniden `incele`.
+- **Aynı anda çalışma**: `durum.json` her yazışta kilitlenir (`durum.lock`) ve yalnızca ilgili görevin kaydı güncellenir; paralel komutlar birbirinin kaydını silmez. Yeni görev numarası en büyük mevcut numaradan verilir.
 
 ## 12. Sınırlar
 
