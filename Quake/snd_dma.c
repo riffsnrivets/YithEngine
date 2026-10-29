@@ -76,7 +76,9 @@ cvar_t		sfxvolume = {"volume", "0.7", CVAR_ARCHIVE};
 cvar_t		precache = {"precache", "1", CVAR_NONE};
 cvar_t		loadas8bit = {"loadas8bit", "0", CVAR_NONE};
 
-cvar_t		sndspeed = {"sndspeed", "11025", CVAR_NONE};
+// Zero: 44100 by default: 11025 switched on a 5 kHz low-pass over the whole mix (snd_mix.c) to mimic
+// original Quake, which muffled every full-band sound. "sndspeed 11025" brings the old sound back.
+cvar_t		sndspeed = {"sndspeed", "44100", CVAR_NONE};
 cvar_t		snd_mixspeed = {"snd_mixspeed", "44100", CVAR_NONE};
 
 #if defined(_WIN32)

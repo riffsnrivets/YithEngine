@@ -191,7 +191,7 @@ MUSIC_OBJS= bgmusic.o \
 	snd_modplug.o \
 	snd_xmp.o \
 	snd_umx.o
-COMOBJ_SND = snd_dma.o snd_mix.o snd_zero_dsp.o snd_mem.o $(MUSIC_OBJS)
+COMOBJ_SND = snd_dma.o snd_mix.o snd_zero_dsp.o zero_resample.o snd_mem.o $(MUSIC_OBJS)
 SYSOBJ_SND = snd_sdl.o
 SYSOBJ_CDA = cd_sdl.o
 SYSOBJ_INPUT = in_sdl.o

@@ -23,7 +23,7 @@ Rules (from the design):
 #include <stdint.h>
 
 #define ZAPI_MAJOR	1
-#define ZAPI_MINOR	1	/* 1.1: Precache .. WriteString appended */
+#define ZAPI_MINOR	2	/* 1.1: Precache .. WriteString appended; 1.2: SoundAt */
 
 /* platform / pointer width / layout check; bump if a struct layout changes */
 #define ZAPI_ABI_TAG	(0x5A000000u | (uint32_t)(sizeof (void *) << 8) | (uint32_t)sizeof (float))
@@ -113,6 +113,8 @@ typedef struct
 	zresult_t	(*ReadString) (zctx_t *ctx, zentity_t ent, uint32_t field, char *buf, uint32_t size);
 	zresult_t	(*WriteString) (zctx_t *ctx, zentity_t ent, uint32_t field, const char *text);
 	zresult_t	(*Find) (zctx_t *ctx, uint32_t field, const char *value, zentity_t after, zentity_t *out);	/* next live entity whose string field equals value; *out = 0 at the end */
+	/* ---- 1.2 (appended; check h.struct_size before use) ---- */
+	zresult_t	(*SoundAt) (zctx_t *ctx, const float origin[3], const char *sample, float volume, float attenuation);	/* from a point, not an entity */
 } zengineapi_t;
 
 enum { ZPRE_MODEL, ZPRE_SOUND };

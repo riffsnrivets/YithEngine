@@ -466,6 +466,17 @@ static int L_sound (lua_State *L)
 	return 0;
 }
 
+/* engine.sound_at({x,y,z}, name [, volume [, attenuation]]): from a point in the world, e.g. a keypad on a wall.
+   Never play such sounds from a nearby character: speech-driven mouths would move with them. */
+static int L_sound_at (lua_State *L)
+{
+	float org[3];
+	ZL_CheckVec (L, 1, org);
+	ZL_CheckResult (L, zl_api->SoundAt (zl_ctx, org, luaL_checkstring (L, 2),
+		(float) luaL_optnumber (L, 3, 1.0), (float) luaL_optnumber (L, 4, 1.0)), "sound_at (precached?)");
+	return 0;
+}
+
 static int L_centerprint (lua_State *L)
 {
 	ZL_CheckResult (L, zl_api->CenterPrint (zl_ctx, ZL_CheckId (L, 1), luaL_checkstring (L, 2)), "centerprint");
@@ -1404,7 +1415,7 @@ static int L_melee (lua_State *L)
 	{
 		vec3_t sp;
 		VectorMA (tr.endpos, -1, f, sp);
-		ZL_TempEnt (TE_GUNSHOT, sp);
+		ZL_TempEnt (TE_ZERO_MELEE, sp);	/* dust, no bullet hole */
 	}
 	return 1;
 }
@@ -1437,7 +1448,7 @@ static const luaL_Reg zl_engine_funcs[] =
 	{"precache_model", L_precache_model}, {"precache_sound", L_precache_sound},
 	{"spawn", L_spawn}, {"remove", L_remove}, {"owned", L_owned},
 	{"get", L_get}, {"set", L_set}, {"setmodel", L_setmodel}, {"setsize", L_setsize},
-	{"think", L_think}, {"on", L_on}, {"sound", L_sound}, {"centerprint", L_centerprint},
+	{"think", L_think}, {"on", L_on}, {"sound", L_sound}, {"sound_at", L_sound_at}, {"centerprint", L_centerprint},
 	{"trace", L_trace}, {"find", L_find}, {"net_set", L_net_set}, {"player", L_player}, {"slot", L_slot},
 	{"phys_box", L_phys_box}, {"phys_sphere", L_phys_sphere}, {"phys_impulse", L_phys_impulse},
 	{"phys_blast", L_phys_blast}, {"phys_remove", L_phys_remove},

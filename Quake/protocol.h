@@ -272,6 +272,8 @@ typedef enum {
 #define TE_BEAM				13
 // PGM 01/21/97
 
+#define TE_ZERO_MELEE		40	// Zero: melee weapon hitting a wall: dust, no bullet hole decal
+
 typedef struct
 {
 	vec3_t		origin;

@@ -22,67 +22,29 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 // snd_mem.c: sound caching
 
 #include "quakedef.h"
+#include "zero_resample.h"
 
 /*
 ================
 ResampleSfx
 ================
 */
-static void ResampleSfx (sfx_t *sfx, int inrate, int inwidth, byte *data)
+// Zero: sounds are converted with zero_resample.c (windowed sinc, stereo mixed to mono) into 16-bit
+// mono at the mixing rate; Quake repeated or dropped samples here and only accepted mono files.
+static void ResampleSfx (sfx_t *sfx, const wavinfo_t *info, int frames, byte *data)
 {
-	int		outcount;
-	int		srcsample;
-	float	stepscale;
-	int		i;
-	int		sample, fracstep;
 	sfxcache_t	*sc;
+	float		stepscale;
 
 	sc = (sfxcache_t *) Cache_Check (&sfx->cache);
 	if (!sc)
 		return;
 
-	stepscale = (float)inrate / shm->speed;	// this is usually 0.5, 1, or 2
-
-	outcount = sc->length / stepscale;
-	sc->length = outcount;
+	stepscale = (float)info->rate / shm->speed;
 	if (sc->loopstart != -1)
 		sc->loopstart = sc->loopstart / stepscale;
-
-	sc->speed = shm->speed;
-	if (loadas8bit.value)
-		sc->width = 1;
-	else
-		sc->width = inwidth;
-	sc->stereo = 0;
-
-// resample / decimate to the current source rate
-
-	if (stepscale == 1 && inwidth == 1 && sc->width == 1)
-	{
-// fast special case
-		for (i = 0; i < outcount; i++)
-			((signed char *)sc->data)[i] = (int)( (unsigned char)(data[i]) - 128);
-	}
-	else
-	{
-// general case
-		// samplefrac can overflow 2**31 with very big sounds, see below.
-		int64_t samplefrac = 0;
-		fracstep = (int)(stepscale * 256);
-		for (i = 0; i < outcount; i++)
-		{
-			srcsample = (int)(samplefrac >> 8);
-			samplefrac += fracstep; // need int64_t here to prevent overflow...
-			if (inwidth == 2)
-				sample = LittleShort ( ((short *)data)[srcsample] );
-			else
-				sample = (int)( (unsigned char)(data[srcsample]) - 128) << 8;
-			if (sc->width == 2)
-				((short *)sc->data)[i] = sample;
-			else
-				((signed char *)sc->data)[i] = sample >> 8;
-		}
-	}
+	Zero_Resample (data, frames, info->rate, info->width, info->channels,
+	               sc->data, sc->length, shm->speed, sc->width);
 }
 
 //=============================================================================
@@ -97,8 +59,7 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	char	namebuffer[256];
 	byte	*data;
 	wavinfo_t	info;
-	int		len;
-	float	stepscale;
+	int		len, frames, outwidth;
 	sfxcache_t	*sc;
 	byte	stackbuf[1*1024];		// avoid dirtying the cache heap
 
@@ -124,9 +85,9 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 	}
 
 	info = GetWavinfo (s->name, data, com_filesize);
-	if (info.channels != 1)
+	if (info.channels != 1 && info.channels != 2)	// Zero: stereo is mixed to mono on load
 	{
-		Con_Printf ("%s is a stereo sample\n",s->name);
+		Con_Printf ("%s has %d channels (1 or 2 supported)\n", s->name, info.channels);
 		return NULL;
 	}
 
@@ -136,28 +97,28 @@ sfxcache_t *S_LoadSound (sfx_t *s)
 		return NULL;
 	}
 
-	stepscale = (float)info.rate / shm->speed;
-	len = info.samples / stepscale;
+	// info.samples counts every channel's samples; loop markers are already in frames
+	frames = (info.loopstart == -1) ? info.samples / info.channels : info.samples;
+	outwidth = loadas8bit.value ? 1 : 2;
+	len = Zero_ResampleLength (frames, info.rate, shm->speed);
 
-	len = len * info.width * info.channels;
-
-	if (info.samples == 0 || len == 0)
+	if (frames == 0 || len == 0)
 	{
 		Con_Printf("%s has zero samples\n", s->name);
 		return NULL;
 	}
 
-	sc = (sfxcache_t *) Cache_Alloc ( &s->cache, len + sizeof(sfxcache_t), s->name);
+	sc = (sfxcache_t *) Cache_Alloc ( &s->cache, len * outwidth + sizeof(sfxcache_t), s->name);
 	if (!sc)
 		return NULL;
 
-	sc->length = info.samples;
+	sc->length = len;
 	sc->loopstart = info.loopstart;
-	sc->speed = info.rate;
-	sc->width = info.width;
-	sc->stereo = info.channels;
+	sc->speed = shm->speed;
+	sc->width = outwidth;
+	sc->stereo = 0;
 
-	ResampleSfx (s, sc->speed, sc->width, data + info.dataofs);
+	ResampleSfx (s, &info, frames, data + info.dataofs);
 
 	return sc;
 }

@@ -191,9 +191,12 @@ Larger attenuations will drop off.  (max 4 attenuation)
 
 ==================
 */
-void SV_StartSound (edict_t *entity, int channel, const char *sample, int volume, float attenuation)
+// Zero: the message body is shared by SV_StartSound (sound follows an entity's centre) and
+// SV_StartSoundAt (a point in the world, sent on the world entity: a keypad on a wall, a sparking
+// cable). Sounds no longer have to be borrowed from a nearby character to come from a place.
+static void SV_SendSound (int ent, const vec3_t origin, int channel, const char *sample, int volume, float attenuation)
 {
-	int			sound_num, ent;
+	int			sound_num;
 	int			i, field_mask;
 
 	if (volume < 0 || volume > 255)
@@ -220,8 +223,6 @@ void SV_StartSound (edict_t *entity, int channel, const char *sample, int volume
 		Con_Printf ("SV_StartSound: %s not precached\n", sample);
 		return;
 	}
-
-	ent = NUM_FOR_EDICT(entity);
 
 	field_mask = 0;
 	if (volume != DEFAULT_SOUND_PACKET_VOLUME)
@@ -270,7 +271,22 @@ void SV_StartSound (edict_t *entity, int channel, const char *sample, int volume
 	//johnfitz
 
 	for (i = 0; i < 3; i++)
-		MSG_WriteCoord (&sv.datagram, entity->v.origin[i]+0.5*(entity->v.mins[i]+entity->v.maxs[i]), sv.protocolflags);
+		MSG_WriteCoord (&sv.datagram, origin[i], sv.protocolflags);
+}
+
+void SV_StartSound (edict_t *entity, int channel, const char *sample, int volume, float attenuation)
+{
+	vec3_t	origin;
+	int	i;
+
+	for (i = 0; i < 3; i++)
+		origin[i] = entity->v.origin[i]+0.5*(entity->v.mins[i]+entity->v.maxs[i]);
+	SV_SendSound (NUM_FOR_EDICT(entity), origin, channel, sample, volume, attenuation);
+}
+
+void SV_StartSoundAt (const vec3_t origin, const char *sample, int volume, float attenuation)
+{
+	SV_SendSound (0, origin, 0, sample, volume, attenuation);	// world entity, auto channel: never cuts another sound
 }
 
 /*

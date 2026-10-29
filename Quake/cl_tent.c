@@ -234,6 +234,13 @@ void CL_ParseTEnt (void)
 		R_DecalImpact (pos, ZDECAL_BULLET);	// Zero
 		break;
 
+	case TE_ZERO_MELEE:			// Zero: melee hitting a wall -- dust, but a blade leaves no bullet hole
+		pos[0] = MSG_ReadCoord (cl.protocolflags);
+		pos[1] = MSG_ReadCoord (cl.protocolflags);
+		pos[2] = MSG_ReadCoord (cl.protocolflags);
+		R_RunParticleEffect (pos, vec3_origin, 0, 10);
+		break;
+
 	case TE_EXPLOSION:			// rocket explosion
 		pos[0] = MSG_ReadCoord (cl.protocolflags);
 		pos[1] = MSG_ReadCoord (cl.protocolflags);

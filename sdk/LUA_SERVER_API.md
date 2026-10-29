@@ -27,6 +27,20 @@ net_set(oyuncu|0, anahtar, değer), player(slot), slot(id)`
 kayıt yüklemede kendiliğinden tekrar gönderilir. Varlık kimlikleri kayıt yüklemede değişir, oyuncu slotları değişmez.
 Vektörler `{x=, y=, z=}` veya `{1, 2, 3}`. Sabitler: `engine.SOLID_*`, `engine.MOVETYPE_*`, `engine.EF_*`.
 
+### Ses (0.6.4)
+| Fonksiyon | Ne yapar |
+| --- | --- |
+| `sound(id, kanal, ad [, ses [, zayıflama]])` | Varlıktan çalar (varlığın merkezinden). Kanal 0 kendiliğinden seçilir; 1–7 aynı varlık+kanaldaki sesi keser |
+| `sound_at(konum, ad [, ses [, zayıflama]])` | **Dünyadaki bir noktadan** çalar (duvardaki tuş takımı, kıvılcımlı kablo, uzak alarm). Başka bir sesi kesmez |
+
+Kural: bir yerden gelen sesi **asla yakındaki bir karakterden çalma**. Half-Life'ta tuş takımı sesi güvenlik
+görevlisinin üstünden çalındığı için ağzı onunla oynuyordu. İleride dudak senkronu gelince ağzı yalnız konuşma olarak
+işaretlenen sesler oynatacak; tuş, adım, silah sesleri için `sound_at` ya da sesin gerçek kaynağı olan varlık kullanılır.
+
+Ses dosyaları: WAV, 8/16 bit, mono **veya stereo** (stereo yüklenirken teke indirilir; konumlu sesler karıştırıcıda
+yönlendirilir), her örnekleme hızı. Motor sesleri 44,1 kHz'e pencereli sinc ile çevirir (eski Quake örnekleri
+tekrarlıyordu; ölçüm: `tools/sound/test_resample.c`). `sndspeed 11025` eski Quake'in boğuk sesini geri getirir.
+
 ### Yaratıklar (0.5.7)
 | Fonksiyon | Ne yapar |
 |---|---|

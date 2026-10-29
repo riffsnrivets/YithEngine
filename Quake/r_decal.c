@@ -316,7 +316,7 @@ qboolean R_DecalProject (const vec3_t pos, const vec3_t normal, int kind, float 
 
 void R_DecalImpact (const vec3_t pos, int kind)
 {
-	static const float sizes[3] = {6,16,40};
+	static const float sizes[3] = {6,16,48};	/* scorch 40 -> 48 (+20%, Emre: looked small) */
 	if (kind >= 0 && kind <= ZDECAL_SCORCH) R_DecalProject(pos, vec3_origin, kind, sizes[kind]);
 }
 

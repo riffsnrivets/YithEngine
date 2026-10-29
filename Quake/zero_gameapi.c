@@ -347,6 +347,23 @@ static zresult_t ZE_Sound (zctx_t *ctx, zentity_t id, int32_t channel, const cha
 	return ZR_OK;
 }
 
+static zresult_t ZE_SoundAt (zctx_t *ctx, const float origin[3], const char *sample, float volume, float attenuation)
+{
+	int i;
+	if (!ctx || !origin || !sample || !(volume >= 0 && volume <= 1) || !(attenuation >= 0 && attenuation <= 4))
+		return ZR_INVALID;
+	for (i = 0; i < 3; i++)
+		if (!isfinite (origin[i]))
+			return ZR_INVALID;
+	for (i = 1; i < MAX_SOUNDS && sv.sound_precache[i]; i++)
+		if (!strcmp (sv.sound_precache[i], sample))
+			break;
+	if (i == MAX_SOUNDS || !sv.sound_precache[i])
+		return ZR_INVALID;
+	SV_StartSoundAt (origin, sample, (int) (volume * 255), attenuation);
+	return ZR_OK;
+}
+
 static zresult_t ZE_CenterPrint (zctx_t *ctx, zentity_t player, const char *text)
 {
 	edict_t *e = ZG_Live (player);
@@ -500,7 +517,8 @@ static const zengineapi_t zg_engine =
 	ZE_Log, ZE_Random, ZE_Spawn, ZE_Destroy, ZE_ReadEntity, ZE_WriteEntity, ZE_Trace,
 	ZE_SkelLookup, ZE_Attachment,
 	ZE_Precache, ZE_SetModel, ZE_SetSize, ZE_Sound, ZE_CenterPrint, ZE_Time, ZE_ListPlayers,
-	ZE_Schedule, ZE_SetHandlers, ZE_ReadString, ZE_WriteString, ZE_Find
+	ZE_Schedule, ZE_SetHandlers, ZE_ReadString, ZE_WriteString, ZE_Find,
+	ZE_SoundAt
 };
 
 /* ------------------------------------------------------------ negotiation */

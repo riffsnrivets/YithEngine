@@ -133,8 +133,7 @@ extern vec3_t	lightcolor;
 
 cvar_t	z_skel_fade = {"z_skel_fade", "0.1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_skel_gpu = {"z_skel_gpu", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
-cvar_t	z_skel_debug = {"z_skel_debug", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
-cvar_t	z_skel_animlod = {"z_skel_animlod", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+cvar_t	z_skel_debug = {"z_skel_debug", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};cvar_t	z_skel_animlod = {"z_skel_animlod", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_skel_animlod_dist = {"z_skel_animlod_dist", "600 1400", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_skel_share = {"z_skel_share", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 
@@ -391,17 +390,45 @@ void Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len)
 		}
 	}
 
-	/* triangles: IQM is counter-clockwise, Quake's GL setup culls with clockwise front faces */
-	sk->indexes = (unsigned int *) Hunk_AllocName (num_tris * 3 * sizeof (unsigned int), loadname);
-	for (i = 0; i < num_tris; i++)
+	/* triangles: Quake's GL setup culls with clockwise front faces. IQM is meant to be
+	   counter-clockwise, but our Blender exporter (zero_export_skel.py) writes clockwise, so the
+	   winding is read from the file: compare each triangle's geometric normal with its vertex
+	   normals and flip only counter-clockwise models. Without normals, assume the IQM convention. */
 	{
-		const unsigned *t = (const unsigned *)(buf + ofs_tris + i * 12);
-		unsigned a = LittleLong (t[0]), b = LittleLong (t[1]), c = LittleLong (t[2]);
-		if (a >= num_verts || b >= num_verts || c >= num_verts)
-			Host_Error ("%s: triangle %u references a missing vertex", mod->name, i);
-		sk->indexes[i*3] = a;
-		sk->indexes[i*3+1] = c;
-		sk->indexes[i*3+2] = b;
+		int	ccw = 0, cw = 0;
+		qboolean flip = true;
+		for (i = 0; i < num_tris && nrm; i++)
+		{
+			const unsigned *t = (const unsigned *)(buf + ofs_tris + i * 12);
+			unsigned a = LittleLong (t[0]), b = LittleLong (t[1]), c = LittleLong (t[2]);
+			vec3_t e1, e2, g, n;
+			if (a >= num_verts || b >= num_verts || c >= num_verts)
+				continue;	/* reported below */
+			VectorSubtract (sk->verts[b].xyz, sk->verts[a].xyz, e1);
+			VectorSubtract (sk->verts[c].xyz, sk->verts[a].xyz, e2);
+			CrossProduct (e1, e2, g);
+			VectorAdd (sk->verts[a].normal, sk->verts[b].normal, n);
+			VectorAdd (n, sk->verts[c].normal, n);
+			if (DotProduct (g, n) > 0)
+				ccw++;
+			else if (DotProduct (g, n) < 0)
+				cw++;
+		}
+		if (cw > ccw)
+			flip = false;
+		Con_DPrintf ("%s: %d counter-clockwise, %d clockwise triangles -> %s\n", mod->name, ccw, cw,
+			flip ? "flipped" : "kept");
+		sk->indexes = (unsigned int *) Hunk_AllocName (num_tris * 3 * sizeof (unsigned int), loadname);
+		for (i = 0; i < num_tris; i++)
+		{
+			const unsigned *t = (const unsigned *)(buf + ofs_tris + i * 12);
+			unsigned a = LittleLong (t[0]), b = LittleLong (t[1]), c = LittleLong (t[2]);
+			if (a >= num_verts || b >= num_verts || c >= num_verts)
+				Host_Error ("%s: triangle %u references a missing vertex", mod->name, i);
+			sk->indexes[i*3] = a;
+			sk->indexes[i*3+1] = flip ? c : b;
+			sk->indexes[i*3+2] = flip ? b : c;
+		}
 	}
 
 	/* meshes and their skins: models/<material>.(tga|png|pcx), next to the model first */
@@ -3054,8 +3081,7 @@ void Zero_SkelInit (void)
 	Cvar_RegisterVariable (&z_skel_fade);
 	Cvar_RegisterVariable (&z_skel_gpu);
 	Cvar_RegisterVariable (&z_skel_lib);
-	Cvar_RegisterVariable (&z_skel_debug);
-	Cvar_RegisterVariable (&z_skel_animlod);
+	Cvar_RegisterVariable (&z_skel_debug);	Cvar_RegisterVariable (&z_skel_animlod);
 	Cvar_RegisterVariable (&z_skel_animlod_dist);
 	Cvar_RegisterVariable (&z_skel_share);
 	Cmd_AddCommand ("z_skelcheck", ZS_Check_f);

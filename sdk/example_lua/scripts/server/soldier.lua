@@ -219,7 +219,8 @@ end
 -- Fire one round of the 3-shot burst from "muzzle" attachment toward target
 local function fire_one_shot(id, s, self_origin, target_id, target_ent)
   set_seq(id, s, "shoot", true)
-  engine.muzzleflash(id)
+  -- one light per 3-round burst: a flash on every round lit the room like a strobe
+  if s.burst_left == BURST_COUNT then engine.muzzleflash(id) end
   engine.sound(id, 1, SND_FIRE, 1.0, 0.8)
 
   local muz = engine.attachment(id, "muzzle")
