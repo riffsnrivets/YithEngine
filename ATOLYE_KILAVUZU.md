@@ -101,6 +101,8 @@ goruntuler: *.png      # inceleyiciye görüntü olarak verilecek çıktılar
 model: gpt-6-mini      # isteğe bağlı: bu görevde işçi modeli (codex: -m, claude: --model)
 efor: low              # isteğe bağlı: Codex düşünme seviyesi minimal|low|medium|high|xhigh
 inceleme_efor: low     # isteğe bağlı: Codex inceleyicinin düşünme seviyesi
+is_turu: blender       # `yeni --tur` ile yazılır (bilgi amaçlı)
+sure_dk: 45            # isteğe bağlı: tur/inceleme üst sınırı, dakika (zaman_asimi_sn'yi ezer)
 ---
 
 # Başlık
@@ -124,9 +126,10 @@ inceleme_efor: low     # isteğe bağlı: Codex inceleyicinin düşünme seviyes
 | --- | --- |
 | `atolye kur [--fteqcc yol] [--commit-yok]` | Bulunulan klasörü atölyeye çevirir |
 | `atolye sina` | Abonelikleri ve agy izin kapısını sınar |
-| `atolye yeni "Başlık" --isci X [--baz yol] [--tur-siniri N]` | Görev iskeleti açar |
-| `atolye calistir gorev-NNN` | Sıradaki turu işçiye yaptırır |
-| `atolye incele gorev-NNN [--inceleyici X]` | İnceletir, kararı işler |
+| `atolye yeni "Başlık" [--tur T] [--isci X] [--baz yol] [--tur-siniri N]` | Görev iskeleti açar; işçi `--isci`, yoksa `--tur`'un yönlendirmesi, yoksa `varsayilan_isci` |
+| `atolye yonlendirme [tür [işçi]]` | İş türü → işçi tablosunu gösterir / değiştirir (§10b) |
+| `atolye calistir gorev-NNN [--sure DK] [--saat HH:MM \| --sonra DK] [--kota-bekle [N]]` | Sıradaki turu işçiye yaptırır; zamanlayıcı seçenekleri §11b |
+| `atolye incele gorev-NNN [--inceleyici X] [--sure DK]` | İnceletir, kararı işler |
 | `atolye karar gorev-NNN GECTI\|DUZELT [--kim ad]` | Kararı elle işler (inceleme notu mevcut olmalı) |
 | `atolye iptal gorev-NNN "neden"` | Altyapı hatasıyla boş geçen turu sayımdan düşer |
 | `atolye durum [gorev-NNN]` | Görevlerin aşaması, turları, kararları |
@@ -216,9 +219,24 @@ Yazılmayan her anahtar aracın varsayılanından gelir.
 | `codex_inceleme_efor` | `low` | Codex inceleyicinin düşünme seviyesi |
 | `inceleme_model` | `opus` | Claude inceleyicinin modeli |
 | `inceleme_matrisi` | §6 | İşi yapan → inceleyebilecekler |
-| `zaman_asimi_sn` | 1800 | Tur üst sınırı |
+| `zaman_asimi_sn` | 1800 | Tur üst sınırı (görevde `sure_dk:`, komutta `--sure` ezer) |
+| `yonlendirme` | §10b | İş türü → işçi |
+| `varsayilan_isci` | `codex` | `--tur` ve `--isci` verilmezse |
 | `bitis_sessizlik_sn` | 90 | Bekçinin bitiş sessizliği |
 | `izin` | araçta | agy izin/ret kalıpları ve hakem (`hakem.komut`, `zaman_asimi_sn`, `tur_basina_en_fazla`) |
+
+### 10b. İş yönlendirmesi
+
+Hangi işin hangi araca gideceğini **kullanıcı seçer**. Kurulum yardımcısı her tür için sorar (`kurulum.py --yonlendirme blender=codex,belge=claude` ile de verilir); sonra istediğin an:
+
+```
+atolye yonlendirme                 # tabloyu göster
+atolye yonlendirme belge claude    # belge işleri artık Claude'a
+atolye yonlendirme ses codex       # yeni tür ekle
+atolye yeni "Kılıf sesi" --tur ses  # → codex
+```
+
+Varsayılan: kod, blender, derleme, test → codex; arastirma, belge → agy; cok_adimli → claude. agy atölyede komutla dosya üretemediği için komut isteyen türleri ona verme. Tek seferlik istisna için `--isci`.
 
 ---
 
@@ -241,6 +259,7 @@ Yazılmayan her anahtar aracın varsayılanından gelir.
 
 - **Model/efor**: kota çabuk bitiyorsa `ayarlar.json`'da `codex_efor` düşür ya da görev başına `efor:`/`model:` ver. Basit işler ve incelemeler `low` ile yeter; zor model/geometri işlerine `medium`/`high`.
 - **Kota**: Codex "usage limit" verirse tur **otomatik olarak sayımdan düşer** (`tur-N-kota-K` klasörü, `iptal_turlar` kaydı, yenilenme saati `neden` alanında), görev `bekliyor`a döner. İnceleme kota yüzünden düşerse dağıtıcı bunu söyler; sonra yeniden `incele`.
+- **Zamanlayıcı**: `calistir --sure 45` turun üst sınırını 45 dk yapar (görevde kalıcı: `sure_dk: 45`). `--saat 03:30` o saatte, `--sonra 90` 90 dk sonra başlatır (terminal açık kalmalı). `--kota-bekle` kota yüzünden düşen turu mesajdaki yenilenme saatinden 2 dk sonra yeniden dener (`--kota-bekle 3`: en fazla 3 kez). İkisi birlikte: `atolye calistir gorev-009 --saat 18:00 --kota-bekle`.
 - **Aynı anda çalışma**: `durum.json` her yazışta kilitlenir (`durum.lock`) ve yalnızca ilgili görevin kaydı güncellenir; paralel komutlar birbirinin kaydını silmez. Yeni görev numarası en büyük mevcut numaradan verilir.
 
 ## 12. Sınırlar

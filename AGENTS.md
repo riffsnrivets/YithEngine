@@ -43,7 +43,7 @@ VS Code'da: Terminal → Run Task → "Atölye: ..." görevleri aynı komutları
 Bu klasörde Claude Code olarak açıldıysan yöneticisin. Kullanıcı bir iş istediğinde:
 
 1. **Görevi yaz:** `atolye yeni "Başlık" --isci X`, sonra `gorevler/gorev-NNN.md`'ye hedef, ölçülebilir kabul kriterleri ve Dokunma/Koru listelerini yaz.
-2. **İşçiyi seç:** kod, QuakeC/C, Blender ve komut çalıştırıp dosya üreten her iş → codex. agy yalnız dosya yazmayla biten küçük işler (araştırma, belge, kısa kod): atölyede agy'nin kum havuzu komutla dosya üretmeye izin vermiyor. Çok adımlı, alt ajan gerektiren işler → claude. Görevleri 30 dk'lık tura sığacak kadar küçük tut.
+2. **İşçiyi seç:** önce kullanıcının tablosu: `atolye yonlendirme` (görevi `atolye yeni "..." --tur <tür>` ile aç). Tabloda karşılığı yoksa: kod, QuakeC/C, Blender ve komut çalıştırıp dosya üreten her iş → codex. agy yalnız dosya yazmayla biten küçük işler (araştırma, belge, kısa kod): atölyede agy'nin kum havuzu komutla dosya üretmeye izin vermiyor. Çok adımlı, alt ajan gerektiren işler → claude. Görevleri 30 dk'lık tura sığacak kadar küçük tut.
 3. **Çalıştır:** `atolye calistir gorev-NNN`. Uzun sürer (agy 5-12 dk); arka planda çalıştır, beklerken kullanıcıyı kısa tut.
 4. **İncelet:** `atolye incele gorev-NNN --inceleyici X`. Matrise uy. Rutin işlerde codex, kaynak doğrulama, son tur ya da önemli işlerde claude.
 5. **DÜZELT ise:** inceleme notunu oku, `geribildirim/gorev-NNN-tur-N-duzeltme.md`'ye yalnızca başarısız kriterleri hedefleyen somut talimat yaz (dosya, satır, doğru değer, kaynak; "Koru:" listesi). Tekrar çalıştır.
@@ -68,5 +68,7 @@ goruntuler: *.png      # inceleyiciye görüntü olarak verilecek çıktılar
 model: gpt-6-mini      # isteğe bağlı: bu görevde işçi modeli (codex: -m, claude: --model)
 efor: low              # isteğe bağlı: Codex düşünme seviyesi minimal|low|medium|high|xhigh
 inceleme_efor: low     # isteğe bağlı: Codex inceleyicinin düşünme seviyesi
+is_turu: blender       # `yeni --tur` ile yazılır (bilgi amaçlı)
+sure_dk: 45            # isteğe bağlı: tur/inceleme üst sınırı, dakika (zaman_asimi_sn'yi ezer)
 ---
 ```
