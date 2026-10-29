@@ -31,7 +31,7 @@ Aşamalar: `bekliyor → işçide → incelemede → kapandı | takıldı`.
 
 ### Yeni bilgisayar
 
-**Kolay yol (1.1.0): `kurulum.bat`** (ya da `py -3 kurulum.py`). Hangi araçları kullanacağını sorar (Claude, Codex, Antigravity), yalnız onları denetler, her eksik için tam komutu verir (`--uygula` ile her adımda onay alarak kurar), seçilmeyen araçların bıraktığı rol boşluklarını söyler ve sana özel `KURULUM_TALIMATI.md` yazar. Projeye özgü adımlar için `--proje profil.json` (ör. Zero Engine: `zero_engine/kurulum_zero.json`). Bir yapay zekâya yaptırmak için `KURULUM_AJANI.md`'yi ona ver; Claude seçiliyse `--uygula` onu Claude Code'a `atolye-kurulum` alt ajanı olarak da ekler.
+**Kolay yol (1.1.0): `kurulum.bat`** (ya da `py -3 kurulum.py`). Hangi araçları kullanacağını sorar (Claude, Codex, Antigravity), yalnız onları denetler, her eksik için tam komutu verir (`--uygula` ile her adımda onay alarak kurar), seçilmeyen araçların bıraktığı rol boşluklarını söyler ve sana özel `KURULUM_TALIMATI.md` yazar. Projeye özgü adımlar için `--proje profil.json` (projenin derleyicisi, kaynak deposu, veri dosyaları gibi; biçim `kurulum.py` başındaki açıklamada). Bir yapay zekâya yaptırmak için `KURULUM_AJANI.md`'yi ona ver; Claude seçiliyse `--uygula` onu Claude Code'a `atolye-kurulum` alt ajanı olarak da ekler.
 
 Elle yol:
 

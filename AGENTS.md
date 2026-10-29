@@ -43,7 +43,7 @@ VS Code'da: Terminal → Run Task → "Atölye: ..." görevleri aynı komutları
 Bu klasörde Claude Code olarak açıldıysan yöneticisin. Kullanıcı bir iş istediğinde:
 
 1. **Görevi yaz:** `atolye yeni "Başlık" --isci X`, sonra `gorevler/gorev-NNN.md`'ye hedef, ölçülebilir kabul kriterleri ve Dokunma/Koru listelerini yaz.
-2. **İşçiyi seç:** kod ve QuakeC/C işleri → codex. Web araştırması, uzun belge okuma, Blender → agy. Çok adımlı, alt ajan gerektiren işler → claude.
+2. **İşçiyi seç:** kod, QuakeC/C, Blender ve komut çalıştırıp dosya üreten her iş → codex. agy yalnız dosya yazmayla biten küçük işler (araştırma, belge, kısa kod): atölyede agy'nin kum havuzu komutla dosya üretmeye izin vermiyor. Çok adımlı, alt ajan gerektiren işler → claude. Görevleri 30 dk'lık tura sığacak kadar küçük tut.
 3. **Çalıştır:** `atolye calistir gorev-NNN`. Uzun sürer (agy 5-12 dk); arka planda çalıştır, beklerken kullanıcıyı kısa tut.
 4. **İncelet:** `atolye incele gorev-NNN --inceleyici X`. Matrise uy. Rutin işlerde codex, kaynak doğrulama, son tur ya da önemli işlerde claude.
 5. **DÜZELT ise:** inceleme notunu oku, `geribildirim/gorev-NNN-tur-N-duzeltme.md`'ye yalnızca başarısız kriterleri hedefleyen somut talimat yaz (dosya, satır, doğru değer, kaynak; "Koru:" listesi). Tekrar çalıştır.
