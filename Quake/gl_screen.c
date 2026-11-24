@@ -1114,6 +1114,8 @@ void SCR_UpdateScreen (void)
 
 	GLSLGamma_GammaCorrect ();
 
+	Zero_CaptureFrame ();	// Zero: z_capture reads the finished frame
+
 	GL_EndRendering ();
 }
 
