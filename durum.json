@@ -1,0 +1,266 @@
+{
+  "gorevler": {
+    "gorev-001": {
+      "baslik": "Görev X: iskeletli tabanca ve balta görünüş modelleri (IQM)",
+      "isci": "agy",
+      "asama": "incelemede",
+      "tur": 1,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 360,
+          "bitti": "2026-10-26 00:05:13"
+        }
+      ],
+      "olusturuldu": "2026-10-25 22:54:03",
+      "iptal_turlar": [
+        {
+          "tur": 1,
+          "isci": "agy",
+          "isci_kodu": -1,
+          "sure_sn": 1802,
+          "bitti": "2026-10-25 23:26:08",
+          "izin": {
+            "silinen_gecici_kural": 0,
+            "komut_izin": 0,
+            "komut_ret": 0,
+            "hakeme_sorulan": 0
+          },
+          "neden": "işçi -1 koduyla çıktı",
+          "iptal_nedeni": "agy 30 dk boyunca yalnizca dosya okudu, hic yazmadi/komut calistirmadi; zaman asimi (gorev ve baglam tek tur icin fazla buyuk)",
+          "klasor": "tur-1-iptal-1"
+        }
+      ]
+    },
+    "gorev-002": {
+      "baslik": "Görev X1: iskeletli tabanca görünüş modeli (IQM)",
+      "isci": "codex",
+      "asama": "kapandı",
+      "tur": 1,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 496,
+          "bitti": "2026-10-25 23:54:32",
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 156,
+          "karar": "GECTI"
+        }
+      ],
+      "olusturuldu": "2026-10-25 23:45:34"
+    },
+    "gorev-003": {
+      "baslik": "Görev X1b: tabanca düzeltmeleri (kabza, başparmak, salınım, geri tepme, şarjör, IQM kontrolü)",
+      "isci": "codex",
+      "asama": "kapandı",
+      "tur": 1,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 511,
+          "bitti": "2026-10-26 00:33:29",
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 211,
+          "karar": "GECTI"
+        }
+      ],
+      "olusturuldu": "2026-10-26 00:24:30"
+    },
+    "gorev-004": {
+      "baslik": "Görev X2b: balta düzeltmeleri (salınım, IQM kontrolü, eş düzlemli yüzeyler)",
+      "isci": "codex",
+      "asama": "takıldı",
+      "tur": 1,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 4294967295,
+          "sure_sn": 60,
+          "bitti": "2026-10-26 00:40:38",
+          "neden": "işçi 4294967295 koduyla çıktı"
+        }
+      ],
+      "olusturuldu": "2026-10-26 00:39:13"
+    },
+    "gorev-005": {
+      "baslik": "Görev X2b: balta düzeltmeleri (salınım, IQM kontrolü, eş düzlemli yüzeyler)",
+      "isci": "codex",
+      "asama": "kapandı",
+      "tur": 1,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 396,
+          "bitti": "2026-10-26 22:54:56",
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 166,
+          "karar": "GECTI"
+        }
+      ],
+      "olusturuldu": "2026-10-26 22:47:59"
+    },
+    "gorev-006": {
+      "baslik": "Görev X1c: tabanca — ikinci el (destek eli + şarjör değişimi) ve doğal başparmak",
+      "isci": "codex",
+      "asama": "kapandı",
+      "tur": 1,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 676,
+          "bitti": "2026-10-26 23:14:42",
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 171,
+          "karar": "GECTI"
+        }
+      ],
+      "olusturuldu": "2026-10-26 23:03:03"
+    },
+    "gorev-007": {
+      "baslik": "Görev X1d: tabanca elleri — kavrayan parmaklar, yuvarlak avuç, doğru sol kol",
+      "isci": "codex",
+      "asama": "bekliyor",
+      "tur": 0,
+      "tur_siniri": 3,
+      "turlar": [],
+      "olusturuldu": "2026-10-26 23:19:31",
+      "iptal_turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 1,
+          "sure_sn": 956,
+          "bitti": "2026-10-26 23:35:55",
+          "neden": "işçi 1 koduyla çıktı",
+          "iptal_nedeni": "Codex ChatGPT kotasi tur ortasinda doldu (27 Ekim 03:46'da yenilenir); aday tamamlanmadi",
+          "klasor": "tur-1-iptal-1"
+        },
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": -1,
+          "sure_sn": 1801,
+          "bitti": "2026-10-28 13:11:44",
+          "neden": "işçi -1 koduyla çıktı",
+          "iptal_nedeni": "30 dk zaman asimi: gorev tek tur icin fazla buyuk; kalan is parcalara bolundu (sag el, sonra sol el/kol)",
+          "klasor": "tur-1-iptal-2"
+        }
+      ]
+    },
+    "gorev-008": {
+      "baslik": "Görev X1e: tabanca sağ el — yuvarlak avuç ve kabzaya oturan parmaklar",
+      "isci": "codex",
+      "asama": "bekliyor",
+      "tur": 0,
+      "tur_siniri": 3,
+      "turlar": [],
+      "olusturuldu": "2026-10-28 13:15:53"
+    },
+    "gorev-009": {
+      "baslik": "Görev X1e: tabanca sağ el — yuvarlak avuç ve kabzaya oturan parmaklar",
+      "isci": "codex",
+      "asama": "takıldı",
+      "tur": 3,
+      "tur_siniri": 3,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 548,
+          "bitti": "2026-10-28 13:26:50",
+          "erken_kapatildi": true,
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 101,
+          "karar": "DUZELT"
+        },
+        {
+          "tur": 2,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 437,
+          "bitti": "2026-10-28 13:45:17",
+          "erken_kapatildi": true,
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 156,
+          "karar": "DUZELT"
+        },
+        {
+          "tur": 3,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 669,
+          "bitti": "2026-10-29 16:14:32",
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 102,
+          "karar": "DUZELT"
+        }
+      ],
+      "olusturuldu": "2026-10-28 13:17:17",
+      "iptal_turlar": [
+        {
+          "tur": 3,
+          "isci": "codex",
+          "isci_kodu": 1,
+          "sure_sn": 30,
+          "bitti": "2026-10-28 14:21:10",
+          "neden": "işçi 1 koduyla çıktı",
+          "iptal_nedeni": "Codex ChatGPT kotasi doldu (28 Ekim 17:41'de yenilenir); tur 30 sn'de bos gecti",
+          "klasor": "tur-3-iptal-1"
+        }
+      ]
+    },
+    "gorev-010": {
+      "baslik": "Görev X1f: sağ avuç geometrisi (16 kenar, sık halka) ve avuç dokusu",
+      "isci": "codex",
+      "asama": "takıldı",
+      "tur": 2,
+      "tur_siniri": 2,
+      "turlar": [
+        {
+          "tur": 1,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 1000,
+          "bitti": "2026-10-29 16:41:58",
+          "model": "gpt-6.1-sol",
+          "efor": "high",
+          "erken_kapatildi": true,
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 167,
+          "karar": "DUZELT"
+        },
+        {
+          "tur": 2,
+          "isci": "codex",
+          "isci_kodu": 0,
+          "sure_sn": 611,
+          "bitti": "2026-10-29 17:01:44",
+          "model": "gpt-6.1-sol",
+          "efor": "high",
+          "inceleyici": "claude",
+          "inceleme_sure_sn": 157,
+          "karar": "DUZELT"
+        }
+      ],
+      "olusturuldu": "2026-10-29 16:24:34"
+    }
+  }
+}
