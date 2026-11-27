@@ -15,3 +15,10 @@ waits until the player has spawned (connection time no longer leaks in).
 0.4.7: the GameAPI 1.0 / QuakeC adapter build matches a build without the
 adapter frame for frame on both scenarios (e1m1 combat: 1422 frames, incl.
 rocket fire, player death and respawn).
+
+## 32-bit Windows baselines
+
+`baseline_*_win32_x87.txt` and `baseline_*_win32_sse2.txt` are for the 32-bit builds (Makefile.w32 with
+`CPUFLAGS='-march=pentium2 -mfpmath=387'` and `CPUFLAGS='-march=pentium4 -msse2 -mfpmath=sse'`). A 32-bit trace
+cannot be compared with the 64-bit baselines: the per-frame hash differs from frame 0, and the two 32-bit
+variants part ways where x87 and SSE rounding differ. Compare each build with its own baseline.
