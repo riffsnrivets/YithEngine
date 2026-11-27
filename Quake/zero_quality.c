@@ -24,6 +24,8 @@ What lives here
 #include "q_ctype.h"
 #include "glquake.h"
 
+extern cvar_t	r_scale;
+
 cvar_t	z_fogcull = {"z_fogcull", "0", CVAR_ARCHIVE};
 cvar_t	z_fogcull_dist = {"z_fogcull_dist", "2048", CVAR_ARCHIVE};
 cvar_t	z_fogcull_start = {"z_fogcull_start", "0.3", CVAR_ARCHIVE};	// fraction of dist where fog begins
@@ -152,7 +154,9 @@ static void Zero_ApplyTier (int tier, qboolean announce)
 	if (tier == z_tier_applied)
 		return;
 	z_tier_applied = tier;
-	Cbuf_AddText (ztiers[tier].cmds);
+	/* run the tier's settings next, not after everything already queued: appended to the end,
+	   they waited behind the rest of a config file that used "wait" */
+	Cbuf_InsertText (ztiers[tier].cmds);
 	if (z_quality.value != tier)
 		Cvar_SetValueQuick (&z_quality, tier);
 	if (announce && z_last_fps > 0)
@@ -321,6 +325,47 @@ void Zero_Init (void)
 
 /* uploads the Ps1 uniform (x on/off, yz snap grid in pixels, w colour levels)
    for the currently bound world/alias program */
+/*
+PS1 look without shaders (old GL, -noglsl): an approximation. The 3D view is rendered
+small (about z_ps1_res lines), copied into a 15-bit texture and stretched back with
+point sampling, and the driver is asked for cheap texture perspective. That gives the
+chunky pixels and the colour banding; the vertex wobble and true affine warp of the
+shader version need per-vertex work and are not reproduced.
+*/
+qboolean Zero_PS1Fixed (void)
+{
+	return z_ps1.value != 0 && !gl_glsl_alias_able;
+}
+
+/* divisor for the 3D view (R_SetupGL / R_ScaleView): r_scale, or more for the shaderless PS1 look */
+int Zero_ViewScale (void)
+{
+	int	scale = CLAMP (1, (int)r_scale.value, 4);
+
+	if (Zero_PS1Fixed ())
+	{
+		static qboolean	told;
+		int	want = (int)(r_refdef.vrect.height / CLAMP (60.0f, z_ps1_res.value, 2160.0f) + 0.5f);
+		if (want > scale)
+			scale = want;
+		scale = CLAMP (1, scale, 8);
+		if (!told)
+		{
+			told = true;
+			Con_Printf ("z_ps1: no shaders here, using the approximation (low resolution, 15-bit colour)\n");
+		}
+	}
+	return scale;
+}
+
+/* texture format R_ScaleView copies the view into: 0 = the normal one */
+int Zero_PS1FixedDepth (void)
+{
+	if (!Zero_PS1Fixed ())
+		return 0;
+	return z_ps1_depth.value <= 15 ? 4 : (z_ps1_depth.value <= 31 ? 5 : 0);
+}
+
 void Zero_SetPS1Uniform (int loc)
 {
 	float h, w, aspect;

@@ -1911,15 +1911,22 @@ static void ZS_DrawDebug (entity_t *e, const zskel_t *sk, const float model[][12
 }
 
 /* CPU skinning + fixed-function drawing: the path for old or weak GL drivers.
-   Same shading curve as the shader; fog comes from the fixed-function state. */
+   Same shading curve as the shader; fog comes from the fixed-function state.
+
+   Overbright: the shader multiplies texture * light and doubles the product. A vertex
+   colour cannot go above 1, so doubling the light first (as this code used to) flattened
+   and darkened the model. The colour now carries the plain light and the doubling happens
+   after the texture: with texture combiners in the same pass (RGB_SCALE 2), without them
+   as a second additive pass (opaque models only; a blended model stays at 1x). */
 static qboolean ZS_MeshVisible (const entity_t *e, const zskel_t *sk, int mesh);
-static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, qboolean overbright, float alpha)
+static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, qboolean overbright, float alpha, qboolean opaque)
 {
 	static float	*xyz;
 	static byte	*rgba;
 	static int	cap;
-	int		i, k;
-	float		scale = overbright ? 2.0f : 1.0f;
+	int		i, k, pass, passes;
+	qboolean	combine = overbright && gl_texture_env_combine;
+	qboolean	twopass = overbright && !gl_texture_env_combine && opaque;
 
 	if (sk->numverts > cap)
 	{
@@ -1952,7 +1959,7 @@ static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, q
 		d = d > 0 ? (n[0]*shadevec[0] + n[1]*shadevec[1] + n[2]*shadevec[2]) / d : 0;
 		d = d < 0 ? 1 + d * (13.0f / 44.0f) : 1 + d;
 		for (k = 0; k < 3; k++)
-			rgba[i*4+k] = (byte) CLAMP (0, (int)(lightcolor[k] * d * scale * 255.0f), 255);
+			rgba[i*4+k] = (byte) CLAMP (0, (int)(lightcolor[k] * d * 255.0f), 255);
 		rgba[i*4+3] = (byte) CLAMP (0, (int)(alpha * 255.0f), 255);
 	}
 
@@ -1964,16 +1971,47 @@ static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, q
 	glVertexPointer (3, GL_FLOAT, 0, xyz);
 	glColorPointer (4, GL_UNSIGNED_BYTE, 0, rgba);
 	glTexCoordPointer (2, GL_FLOAT, sizeof (zskelvert_t), sk->verts[0].st);
-	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
-	glEnable (GL_ALPHA_TEST);
-	for (i = 0; i < sk->nummeshes; i++)
+	if (combine)
 	{
-		if (!sk->meshes[i].numtris || (currententity && !ZS_MeshVisible (currententity, sk, i)))
-			continue;
-		GL_Bind (sk->meshes[i].tex ? sk->meshes[i].tex : notexture);
-		glDrawElements (GL_TRIANGLES, sk->meshes[i].numtris * 3, GL_UNSIGNED_INT, sk->indexes + sk->meshes[i].firsttri * 3);
+		glTexEnvi (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_COMBINE_EXT);
+		glTexEnvi (GL_TEXTURE_ENV, GL_COMBINE_RGB_EXT, GL_MODULATE);
+		glTexEnvi (GL_TEXTURE_ENV, GL_SOURCE0_RGB_EXT, GL_TEXTURE);
+		glTexEnvi (GL_TEXTURE_ENV, GL_SOURCE1_RGB_EXT, GL_PRIMARY_COLOR_EXT);
+		glTexEnvf (GL_TEXTURE_ENV, GL_RGB_SCALE_EXT, 2.0f);
+	}
+	else
+		glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_MODULATE);
+	glEnable (GL_ALPHA_TEST);
+	passes = twopass ? 2 : 1;
+	for (pass = 0; pass < passes; pass++)
+	{
+		if (pass == 1)
+		{	/* add the same image once more on top of itself: 2x */
+			glEnable (GL_BLEND);
+			glBlendFunc (GL_ONE, GL_ONE);
+			glDepthMask (GL_FALSE);
+			glDepthFunc (GL_EQUAL);
+			Fog_StartAdditive ();
+		}
+		for (i = 0; i < sk->nummeshes; i++)
+		{
+			if (!sk->meshes[i].numtris || (currententity && !ZS_MeshVisible (currententity, sk, i)))
+				continue;
+			GL_Bind (sk->meshes[i].tex ? sk->meshes[i].tex : notexture);
+			glDrawElements (GL_TRIANGLES, sk->meshes[i].numtris * 3, GL_UNSIGNED_INT, sk->indexes + sk->meshes[i].firsttri * 3);
+		}
+		if (pass == 1)
+		{
+			Fog_StopAdditive ();
+			glDepthFunc (GL_LEQUAL);
+			glDepthMask (GL_TRUE);
+			glBlendFunc (GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+			glDisable (GL_BLEND);
+		}
 	}
 	glDisable (GL_ALPHA_TEST);
+	if (combine)
+		glTexEnvf (GL_TEXTURE_ENV, GL_RGB_SCALE_EXT, 1.0f);
 	glTexEnvf (GL_TEXTURE_ENV, GL_TEXTURE_ENV_MODE, GL_REPLACE);
 	glDisableClientState (GL_TEXTURE_COORD_ARRAY);
 	glDisableClientState (GL_COLOR_ARRAY);
@@ -2581,7 +2619,7 @@ void R_DrawSkelModel (entity_t *e)
 	}
 
 	if (cpu)
-		ZS_DrawCPU (sk, zs_bonebuf, shadevec, overbright, alpha);
+		ZS_DrawCPU (sk, zs_bonebuf, shadevec, overbright, alpha, mode == kRenderNormal && alpha >= 1);
 	else
 	{
 	GL_UseProgramFunc (zs_program);

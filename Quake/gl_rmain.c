@@ -501,7 +501,8 @@ void R_SetupGL (void)
 	//johnfitz -- rewrote this section
 	glMatrixMode(GL_PROJECTION);
 	glLoadIdentity ();
-	scale =  CLAMP(1, (int)r_scale.value, 4); // ericw -- see R_ScaleView
+	scale = Zero_ViewScale (); // ericw -- see R_ScaleView; Zero: also the shaderless PS1 look
+	glHint (GL_PERSPECTIVE_CORRECTION_HINT, Zero_PS1Fixed () ? GL_FASTEST : GL_NICEST);
 	glViewport (glx + r_refdef.vrect.x,
 				gly + glheight - r_refdef.vrect.y - r_refdef.vrect.height,
 				r_refdef.vrect.width / scale,
@@ -1197,8 +1198,11 @@ void R_ScaleView (void)
 	int scale;
 	int srcx, srcy, srcw, srch;
 
+	static int scaleview_depth = -1;	// Zero: colour depth of the texture (0 normal, 5 = RGB5, 4 = RGB4)
+	int depth = Zero_PS1FixedDepth ();
+
 	// copied from R_SetupGL()
-	scale = CLAMP(1, (int)r_scale.value, 4);
+	scale = Zero_ViewScale ();
 	srcx = glx + r_refdef.vrect.x;
 	srcy = gly + glheight - r_refdef.vrect.y - r_refdef.vrect.height;
 	srcw = r_refdef.vrect.width / scale;
@@ -1220,10 +1224,12 @@ void R_ScaleView (void)
 	}
 	glBindTexture (GL_TEXTURE_2D, r_scaleview_texture);
 
-	// resize render-to-texture texture if needed
+	// resize render-to-texture texture if needed (Zero: or when its colour depth changes)
 	if (r_scaleview_texture_width < srcw
-		|| r_scaleview_texture_height < srch)
+		|| r_scaleview_texture_height < srch
+		|| scaleview_depth != depth)
 	{
+		scaleview_depth = depth;
 		r_scaleview_texture_width = srcw;
 		r_scaleview_texture_height = srch;
 
@@ -1233,7 +1239,7 @@ void R_ScaleView (void)
 			r_scaleview_texture_height = TexMgr_Pad(r_scaleview_texture_height);
 		}
 
-		glTexImage2D (GL_TEXTURE_2D, 0, GL_RGBA, r_scaleview_texture_width, r_scaleview_texture_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+		glTexImage2D (GL_TEXTURE_2D, 0, depth == 5 ? GL_RGB5 : (depth == 4 ? GL_RGB4 : GL_RGBA), r_scaleview_texture_width, r_scaleview_texture_height, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
 		glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
 		glTexParameteri (GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
 	}
