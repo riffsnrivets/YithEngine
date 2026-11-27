@@ -59,7 +59,29 @@ static void Sys_InitSDL (void)
 	atexit(Sys_AtExit);
 }
 
-#define DEFAULT_MEMORY (384 * 1024 * 1024) // ericw -- was 72MB (64-bit) / 64MB (32-bit)
+/* Zero: the hunk used to be a fixed 384 MB. Measured need is 12-14 MB (zero_test1, e1m2, Lua game),
+   and a fixed 384 MB request cannot be satisfied on the low-end machines Zero targets.
+   The default now follows the machine: a quarter of physical RAM, between 24 and 256 MB.
+   -heapsize <KB> still overrides it. */
+#define ZERO_MIN_MEMORY (24 * 1024 * 1024)
+#define ZERO_MAX_MEMORY (256 * 1024 * 1024)
+
+static int Zero_DefaultMemory (void)
+{
+#if defined(USE_SDL2)
+	int ram_mb = SDL_GetSystemRAM ();	/* physical RAM in MB, 0 or less when unknown */
+	if (ram_mb > 0)
+	{
+		int quarter_mb = ram_mb / 4;
+		if (quarter_mb < ZERO_MIN_MEMORY / (1024 * 1024))
+			return ZERO_MIN_MEMORY;
+		if (quarter_mb > ZERO_MAX_MEMORY / (1024 * 1024))
+			return ZERO_MAX_MEMORY;
+		return quarter_mb * 1024 * 1024;
+	}
+#endif
+	return 64 * 1024 * 1024;	/* RAM size unknown */
+}
 
 static quakeparms_t	parms;
 
@@ -120,7 +142,7 @@ int main(int argc, char *argv[])
 
 	Sys_Printf("Initializing QuakeSpasm v%s\n", QUAKESPASM_VER_STRING);
 
-	parms.memsize = DEFAULT_MEMORY;
+	parms.memsize = Zero_DefaultMemory ();
 	if (COM_CheckParm("-heapsize"))
 	{
 		t = COM_CheckParm("-heapsize") + 1;
