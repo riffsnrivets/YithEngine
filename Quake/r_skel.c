@@ -2027,8 +2027,55 @@ static zs_vcache_t *ZS_VCacheSlot (const entity_t *e, const zskel_t *sk, int nj,
 	return c;
 }
 
+/*
+PS1 look without shaders: the vertex wobble. The skinned vertices are taken into eye space here and
+snapped to the low-resolution pixel grid, as the shader version does; the caller then draws them with
+an identity modelview, so fog and depth stay right. Vertices at or behind the eye are left alone.
+*/
+extern cvar_t	z_ps1_res;
+static float *ZS_PS1Snap (const float *xyz, int numverts)
+{
+	static float	*out;
+	static int	cap;
+	float		mv[16], pr[16], gw, gh;
+	int		i;
+
+	if (numverts > cap)
+	{
+		cap = numverts + 256;
+		out = (float *) realloc (out, cap * 3 * sizeof (float));
+		if (!out)
+			Sys_Error ("ZS_PS1Snap: out of memory");
+	}
+	glGetFloatv (GL_MODELVIEW_MATRIX, mv);
+	glGetFloatv (GL_PROJECTION_MATRIX, pr);
+	gh = CLAMP (60.0f, z_ps1_res.value, 2160.0f) * 0.5f;
+	gw = gh * (r_refdef.vrect.height > 0 ? (float) r_refdef.vrect.width / r_refdef.vrect.height : 1.333f);
+	for (i = 0; i < numverts; i++)
+	{
+		const float	*v = xyz + i * 3;
+		float	ex = mv[0]*v[0] + mv[4]*v[1] + mv[8]*v[2] + mv[12];
+		float	ey = mv[1]*v[0] + mv[5]*v[1] + mv[9]*v[2] + mv[13];
+		float	ez = mv[2]*v[0] + mv[6]*v[1] + mv[10]*v[2] + mv[14];
+		float	w = -ez;
+		if (w > 0.5f && pr[0] != 0 && pr[5] != 0)
+		{
+			float	nx = (pr[0]*ex + pr[8]*ez) / w, ny = (pr[5]*ey + pr[9]*ez) / w;
+			nx = floor (nx * gw + 0.5f) / gw;
+			ny = floor (ny * gh + 0.5f) / gh;
+			ex = (nx * w - pr[8]*ez) / pr[0];
+			ey = (ny * w - pr[9]*ez) / pr[5];
+		}
+		out[i*3+0] = ex;
+		out[i*3+1] = ey;
+		out[i*3+2] = ez;
+	}
+	return out;
+}
+
 static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, qboolean overbright, float alpha, qboolean opaque)
 {
+	qboolean	ps1 = Zero_PS1Fixed ();
 	float		*xyz;
 	byte		*rgba;
 	int		i, k, pass, passes;
@@ -2158,6 +2205,12 @@ static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, q
 	glEnableClientState (GL_VERTEX_ARRAY);
 	glEnableClientState (GL_COLOR_ARRAY);
 	glEnableClientState (GL_TEXTURE_COORD_ARRAY);
+	if (ps1)
+	{
+		xyz = ZS_PS1Snap (xyz, sk->numverts);
+		glPushMatrix ();
+		glLoadIdentity ();
+	}
 	glVertexPointer (3, GL_FLOAT, 0, xyz);
 	glColorPointer (4, GL_UNSIGNED_BYTE, 0, rgba);
 	glTexCoordPointer (2, GL_FLOAT, sizeof (zskelvert_t), sk->verts[0].st);
@@ -2206,6 +2259,8 @@ static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, q
 	glDisableClientState (GL_TEXTURE_COORD_ARRAY);
 	glDisableClientState (GL_COLOR_ARRAY);
 	glDisableClientState (GL_VERTEX_ARRAY);
+	if (ps1)
+		glPopMatrix ();
 	glColor4f (1, 1, 1, 1);
 	rs_aliaspolys += sk->numtris;
 	if (zp_active)
