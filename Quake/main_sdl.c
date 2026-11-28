@@ -85,6 +85,18 @@ static int Zero_DefaultMemory (void)
 
 static quakeparms_t	parms;
 
+#if defined(__MINGW32__) && !defined(_WIN64)
+/* Zero: the runtime's own _matherr is built for Pentium 4 (SSE2 with no CPU check). Install ours, so a
+   math error on an old CPU lands in code we compiled. Returning 0 keeps the default result and errno. */
+#include <math.h>
+extern void __cdecl __setusermatherr (int (__cdecl *) (struct _exception *));
+static int __cdecl Zero_MathErr (struct _exception *e)
+{
+	(void) e;
+	return 0;
+}
+#endif
+
 // On OS X we call SDL_main from the launcher, but SDL2 doesn't redefine main
 // as SDL_main on OS X anymore, so we do it ourselves.
 #if defined(USE_SDL2) && defined(__APPLE__)
@@ -130,6 +142,10 @@ int main(int argc, char *argv[])
 	COM_InitArgv(parms.argc, parms.argv);
 
 	isDedicated = (COM_CheckParm("-dedicated") != 0);
+
+#if defined(__MINGW32__) && !defined(_WIN64)
+	__setusermatherr (Zero_MathErr);
+#endif
 
 #ifdef _WIN32
 	if (Zero_AnotherInstanceRunning ())

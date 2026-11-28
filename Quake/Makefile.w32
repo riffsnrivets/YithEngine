@@ -60,6 +60,9 @@ else
 DFLAGS += -DNDEBUG
 CFLAGS += -O2
 CFLAGS += -ffp-contract=off
+# Zero: the MinGW-w64 runtime's own printf and strtod are built for Pentium 4 (SSE2 with no CPU check).
+# Use the Windows printf and our own strtod (zero_strtod.c) so a CPUFLAGS='-march=pentium2' build runs without SSE.
+CFLAGS += -D__USE_MINGW_ANSI_STDIO=0 -DZERO_OWN_STRTOD
 #CFLAGS += -fno-asynchronous-unwind-tables
 CFLAGS += $(call check_gcc,-fweb,)
 CFLAGS += $(call check_gcc,-frename-registers,)
@@ -191,7 +194,7 @@ MUSIC_OBJS= bgmusic.o \
 	snd_modplug.o \
 	snd_xmp.o \
 	snd_umx.o
-COMOBJ_SND = snd_dma.o snd_mix.o snd_zero_dsp.o zero_resample.o snd_mem.o $(MUSIC_OBJS)
+COMOBJ_SND = snd_dma.o snd_mix.o snd_zero_dsp.o zero_resample.o zero_strtod.o snd_mem.o $(MUSIC_OBJS)
 SYSOBJ_SND = snd_sdl.o
 SYSOBJ_CDA = cd_sdl.o
 SYSOBJ_INPUT = in_sdl.o

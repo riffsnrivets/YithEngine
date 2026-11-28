@@ -5,6 +5,12 @@
    run, which the behaviour trace (z_svtrace) needs. Stock Lua mixes in time and addresses. */
 #define luai_makeseed(L)	0x5A45524Fu
 
+#ifdef ZERO_OWN_STRTOD	/* 32-bit Windows: see zero_strtod.c */
+#include <stdlib.h>
+double Zero_strtod (const char *s, char **endptr);
+#define strtod Zero_strtod
+#endif
+
 #include "lua54/lapi.c"
 #include "lua54/lcode.c"
 #include "lua54/lctype.c"

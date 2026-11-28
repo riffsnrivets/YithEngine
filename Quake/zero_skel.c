@@ -7,6 +7,12 @@
 #include <errno.h>
 #include <ctype.h>
 
+#ifdef ZERO_OWN_STRTOD	/* 32-bit Windows: see zero_strtod.c */
+#include <stdlib.h>
+double Zero_strtod (const char *s, char **endptr);
+#define strtod Zero_strtod
+#endif
+
 static uint32_t u32(const unsigned char *p)
 {
     return (uint32_t)p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
