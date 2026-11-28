@@ -1317,6 +1317,18 @@ zskel_model_t *Zero_SkelLibModel (qmodel_t *m)
 	return ((zskel_t *) m->skel)->zm;
 }
 
+/* triangles and bones of a skeletal model (z_budget) */
+qboolean Zero_SkelModelStats (qmodel_t *m, int *tris, int *bones)
+{
+	zskel_t *sk;
+	if (!m || m->type != mod_skel || !m->skel)
+		return false;
+	sk = (zskel_t *) m->skel;
+	*tris = sk->numtris;
+	*bones = sk->numjoints;
+	return true;
+}
+
 static void ZR_Clear (void);
 static void ZS_VCacheClear (void);
 void Zero_SkelClearCache (void)

@@ -3,7 +3,7 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.6.8"
+#define ZERO_ENGINE_VERSION	"0.6.9"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
@@ -27,6 +27,9 @@ void		Zero_SetPS1Uniform (int loc);
 qboolean	Zero_PS1Fixed (void);		/* z_ps1 on a GL without shaders */
 int		Zero_ViewScale (void);
 int		Zero_PS1FixedDepth (void);
+void		Zero_ServerTime (double seconds);	/* host.c: time of one server frame */
+qboolean	Zero_SkelModelStats (qmodel_t *m, int *tris, int *bones);	/* r_skel.c */
+void		Zero_TexFrameStats (int *maxside, const char **name, float *mb, int *count);	/* gl_texmgr.c */
 void		Zero_Bench_f (void);
 void		Zero_CaptureInit (void);	// zero_capture.c: z_capture, PNG frame sequences
 void		Zero_CaptureFrame (void);	// end of every rendered frame, before the swap

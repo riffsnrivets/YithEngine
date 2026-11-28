@@ -1654,3 +1654,32 @@ void GL_ClearBindings(void)
 		currenttexture[i] = GL_UNUSED_TEXTURE;
 	}
 }
+
+/*
+Zero: the world and model textures bound in the last frame (z_budget): largest side and
+its name, megabytes at 32 bit with mipmaps, how many. Lightmaps and 2D pictures are left out.
+*/
+void Zero_TexFrameStats (int *maxside, const char **name, float *mb, int *count)
+{
+	gltexture_t	*glt;
+	float		texels = 0;
+
+	*maxside = 0;
+	*name = "";
+	*count = 0;
+	for (glt = active_gltextures; glt; glt = glt->next)
+	{
+		int side;
+		if (glt->visframe != r_framecount || !glt->owner || glt->source_format == SRC_LIGHTMAP)
+			continue;
+		side = (int) q_max (glt->width, glt->height);
+		if (side > *maxside)
+		{
+			*maxside = side;
+			*name = glt->name;
+		}
+		texels += (float) glt->width * glt->height * ((glt->flags & TEXPREF_MIPMAP) ? 4.0f / 3.0f : 1.0f);
+		(*count)++;
+	}
+	*mb = texels * 4.0f / 0x100000;
+}

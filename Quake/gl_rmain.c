@@ -1296,14 +1296,13 @@ void R_RenderView (void)
 		Sys_Error ("R_RenderView: NULL worldmodel");
 
 	time1 = 0; /* avoid compiler warning */
+	//johnfitz -- rendering statistics (Zero: cleared every frame, z_budget reads them)
+	rs_brushpolys = rs_aliaspolys = rs_skypolys =
+	rs_dynamiclightmaps = rs_aliaspasses = rs_skypasses = rs_brushpasses = 0;
 	if (r_speeds.value)
 	{
 		glFinish ();
 		time1 = Sys_DoubleTime ();
-
-		//johnfitz -- rendering statistics
-		rs_brushpolys = rs_aliaspolys = rs_skypolys =
-		rs_dynamiclightmaps = rs_aliaspasses = rs_skypasses = rs_brushpasses = 0;
 	}
 	else if (gl_finish.value)
 		glFinish ();

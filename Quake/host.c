@@ -737,7 +737,11 @@ void _Host_Frame (float time)
 	Host_GetConsoleCommands ();
 
 	if (sv.active)
+	{
+		double zt = Sys_DoubleTime ();
 		Host_ServerFrame ();
+		Zero_ServerTime (Sys_DoubleTime () - zt);	// Zero: game logic cost, shown by z_budget
+	}
 
 //-------------------
 //
