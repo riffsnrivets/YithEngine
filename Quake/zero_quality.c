@@ -133,19 +133,19 @@ static const ztier_t ztiers[4] =
 	{ "0 potato",
 	  "z_fogcull 1; z_fogcull_dist 1100; z_particles 0.25; z_liquidalpha 0; r_scale 2; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 0; r_lerpmove 0; r_waterwarp 0; r_oldwater 1; r_particles 2; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST; z_boom 0; z_dsp 1\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_NEAREST; z_boom 0; z_dsp 1; z_skel_cheap 1; z_skel_animfps 15\n" },
 	{ "1 low",
 	  "z_liquidalpha 1; z_fogcull 1; z_fogcull_dist 1800; z_particles 0.5; r_scale 1; r_dynamic 0; gl_flashblend 1; "
 	  "r_shadows 0; r_lerpmodels 1; r_lerpmove 1; r_waterwarp 0; r_oldwater 1; r_particles 2; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 1; z_dsp 1\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 1; z_dsp 1; z_skel_cheap 0; z_skel_animfps 0\n" },
 	{ "2 medium",
 	  "z_liquidalpha 1; z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 0; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 2; z_dsp 2\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 2; z_dsp 2; z_skel_cheap 0; z_skel_animfps 0\n" },
 	{ "3 high",
 	  "z_liquidalpha 1; z_fogcull 0; z_particles 1; r_scale 1; r_dynamic 1; gl_flashblend 0; r_shadows 1; "
 	  "r_lerpmodels 1; r_lerpmove 1; r_waterwarp 1; r_oldwater 0; r_particles 1; "
-	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 2; z_dsp 2\n" },
+	  "gl_texturemode GL_NEAREST_MIPMAP_LINEAR; z_boom 2; z_dsp 2; z_skel_cheap 0; z_skel_animfps 0\n" },
 };
 
 static void Zero_ApplyTier (int tier, qboolean announce)

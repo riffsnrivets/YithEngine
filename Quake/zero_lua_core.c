@@ -8,6 +8,7 @@
 #ifdef ZERO_OWN_STRTOD	/* 32-bit Windows: see zero_strtod.c */
 #include <stdlib.h>
 double Zero_strtod (const char *s, char **endptr);
+#undef strtod
 #define strtod Zero_strtod
 #endif
 

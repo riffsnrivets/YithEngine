@@ -136,6 +136,19 @@ cvar_t	z_skel_gpu = {"z_skel_gpu", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_skel_debug = {"z_skel_debug", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};cvar_t	z_skel_animlod = {"z_skel_animlod", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_skel_animlod_dist = {"z_skel_animlod_dist", "600 1400", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
 cvar_t	z_skel_share = {"z_skel_share", "1", CVAR_ARCHIVE, 0.0f, NULL, NULL, NULL};
+/* cheap path for CPU skinning (no shaders): 1 = one bone per vertex, lighting per bone, and a model whose
+   pose did not change is not skinned again. Set by quality tier 0 */
+cvar_t	z_skel_cheap = {"z_skel_cheap", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
+/* animation steps per second; 0 = every frame. A held pose lets the cheap path skip the skinning */
+cvar_t	z_skel_animfps = {"z_skel_animfps", "0", CVAR_NONE, 0.0f, NULL, NULL, NULL};
+
+static double ZS_HoldTime (double t)
+{
+	float	f = z_skel_animfps.value;
+	if (f <= 0)
+		return t;
+	return floor (t * f + 1e-6) / f;
+}
 
 /* ---------------------------------------------------------------- math */
 
@@ -571,8 +584,10 @@ void Mod_LoadSkelModel (qmodel_t *mod, const byte *buf, int len)
 	}
 }
 
+static void ZS_VCacheClear (void);
 void Mod_SkelFree (qmodel_t *mod)
 {
+	ZS_VCacheClear ();
 	zskel_t *sk = (zskel_t *) mod->skel;
 	Zero_SkelClearCache ();
 	if (!sk || !sk->zm)
@@ -1248,6 +1263,7 @@ static void ZS_EntityPose (entity_t *e, zskel_t *sk, float (*model)[12], float (
 		e->z_skel_evtime = t;
 		ZS_FireAnimEvents (e, sk, e->z_skel_seq, t0, t);
 	}
+	t = ZS_HoldTime (t);
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1;
 	ZS_EvalPoseAtTime (e, sk, t, fade, model, skin);
 }
@@ -1302,9 +1318,11 @@ zskel_model_t *Zero_SkelLibModel (qmodel_t *m)
 }
 
 static void ZR_Clear (void);
+static void ZS_VCacheClear (void);
 void Zero_SkelClearCache (void)
 {
 	ZR_Clear ();
+	ZS_VCacheClear ();
 	memset (zs_lodcache, 0, sizeof (zs_lodcache));
 	memset (zs_share_table, 0, sizeof (zs_share_table));
 	zs_cache_worldmodel = cl.worldmodel;
@@ -1513,6 +1531,7 @@ static void ZS_DrawEntityPose (entity_t *e, zskel_t *sk, float (*model)[12], flo
 		e->z_skel_evtime = t;
 		ZS_FireAnimEvents (e, sk, e->z_skel_seq, t0, t);
 	}
+	t = ZS_HoldTime (t);
 
 	fade = z_skel_fade.value > 0 ? (float)(t / z_skel_fade.value) : 1.0f;
 	fading = (e->z_skel_prevseq >= 0 && fade < 1.0f);
@@ -1919,35 +1938,188 @@ static void ZS_DrawDebug (entity_t *e, const zskel_t *sk, const float model[][12
    after the texture: with texture combiners in the same pass (RGB_SCALE 2), without them
    as a second additive pass (opaque models only; a blended model stays at 1x). */
 static qboolean ZS_MeshVisible (const entity_t *e, const zskel_t *sk, int mesh);
+/* skinned vertices kept per entity for the cheap path: a pose that did not change is not skinned again */
+#define ZS_VCACHE	16
+typedef struct
+{
+	const entity_t	*ent;
+	const zskel_t	*sk;
+	int		cap, matcap, last_frame;
+	qboolean	xyz_valid, rgba_valid;
+	float		*xyz;
+	byte		*rgba;
+	float		*mats;
+	float		light[7];	/* light colour, shade vector, alpha */
+} zs_vcache_t;
+static zs_vcache_t	zs_vcache[ZS_VCACHE + 1];	/* the last slot is the uncached scratch buffer */
+static int		zs_stat_vhit, zs_stat_vmiss;
+/* where the time of a CPU-skinned model goes; filled only while z_benchstages runs */
+static double		zs_t_pose, zs_t_skin, zs_t_gl, zs_t_mark;
+static int		zs_t_calls, zs_t_verts, zs_t_tris, zs_t_bones;
+
+static void ZS_VCacheClear (void)
+{
+	int i;
+	for (i = 0; i <= ZS_VCACHE; i++)
+	{
+		zs_vcache[i].ent = NULL;
+		zs_vcache[i].sk = NULL;
+		zs_vcache[i].xyz_valid = zs_vcache[i].rgba_valid = false;
+	}
+}
+
+static zs_vcache_t *ZS_VCacheSlot (const entity_t *e, const zskel_t *sk, int nj, qboolean cached)
+{
+	zs_vcache_t	*c = &zs_vcache[ZS_VCACHE];
+	int		i;
+
+	if (cached && e)
+	{
+		zs_vcache_t *old = NULL, *empty = NULL;
+		for (i = 0; i < ZS_VCACHE; i++)
+		{
+			if (zs_vcache[i].ent == e)
+				break;
+			if (!zs_vcache[i].ent)
+			{
+				if (!empty)
+					empty = &zs_vcache[i];
+			}
+			else if (!old || zs_vcache[i].last_frame < old->last_frame)
+				old = &zs_vcache[i];
+		}
+		c = i < ZS_VCACHE ? &zs_vcache[i] : (empty ? empty : old);
+		if (c->ent != e || c->sk != sk)
+			c->xyz_valid = c->rgba_valid = false;
+		c->ent = e;
+		c->last_frame = r_framecount;
+	}
+	else
+		c->xyz_valid = c->rgba_valid = false;
+	c->sk = sk;
+	if (sk->numverts > c->cap)
+	{
+		c->cap = sk->numverts + 256;
+		c->xyz = (float *) realloc (c->xyz, c->cap * 3 * sizeof (float));
+		c->rgba = (byte *) realloc (c->rgba, c->cap * 4);
+		c->xyz_valid = c->rgba_valid = false;
+	}
+	if (nj > c->matcap)
+	{
+		c->matcap = nj;
+		c->mats = (float *) realloc (c->mats, nj * 12 * sizeof (float));
+		c->xyz_valid = c->rgba_valid = false;
+	}
+	if (!c->xyz || !c->rgba || !c->mats)
+		Sys_Error ("ZS_DrawCPU: out of memory");
+	return c;
+}
+
 static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, qboolean overbright, float alpha, qboolean opaque)
 {
-	static float	*xyz;
-	static byte	*rgba;
-	static int	cap;
+	float		*xyz;
+	byte		*rgba;
 	int		i, k, pass, passes;
+	int		nj = q_max (1, sk->numjoints);
+	qboolean	cheap = z_skel_cheap.value != 0;
 	qboolean	combine = overbright && gl_texture_env_combine;
 	qboolean	twopass = overbright && !gl_texture_env_combine && opaque;
+	zs_vcache_t	*vc = ZS_VCacheSlot (currententity, sk, nj, z_skel_cheap.value == 1);	/* 2 = cheap but never reused (for measuring) */
 
-	if (sk->numverts > cap)
+	xyz = vc->xyz;
+	rgba = vc->rgba;
+	if (cheap)
 	{
-		cap = sk->numverts + 256;
-		xyz = (float *) realloc (xyz, cap * 3 * sizeof (float));
-		rgba = (byte *) realloc (rgba, cap * 4);
-		if (!xyz || !rgba)
-			Sys_Error ("ZS_DrawCPU: out of memory");
+		float	light[7];
+		size_t	matbytes = (size_t) nj * 12 * sizeof (float);
+
+		if (!vc->xyz_valid || memcmp (vc->mats, skin, matbytes))
+		{	/* the pose moved: one bone per vertex, positions only */
+			for (i = 0; i < sk->numverts; i++)
+			{
+				const zskelvert_t	*v = &sk->verts[i];
+				const float		*m;
+				int			b = 0;
+				if (v->weight[1] > v->weight[b]) b = 1;
+				if (v->weight[2] > v->weight[b]) b = 2;
+				if (v->weight[3] > v->weight[b]) b = 3;
+				m = skin[v->bone[b]];
+				xyz[i*3+0] = m[0]*v->xyz[0] + m[1]*v->xyz[1] + m[2]*v->xyz[2] + m[3];
+				xyz[i*3+1] = m[4]*v->xyz[0] + m[5]*v->xyz[1] + m[6]*v->xyz[2] + m[7];
+				xyz[i*3+2] = m[8]*v->xyz[0] + m[9]*v->xyz[1] + m[10]*v->xyz[2] + m[11];
+			}
+			memcpy (vc->mats, skin, matbytes);
+			vc->xyz_valid = true;
+			vc->rgba_valid = false;
+			zs_stat_vmiss++;
+		}
+		else
+			zs_stat_vhit++;
+
+		light[0] = lightcolor[0]; light[1] = lightcolor[1]; light[2] = lightcolor[2];
+		light[3] = shadevec[0]; light[4] = shadevec[1]; light[5] = shadevec[2];
+		light[6] = alpha;
+		if (!vc->rgba_valid || memcmp (vc->light, light, sizeof (light)))
+		{	/* the shade vector is taken into each bone's space once, so a vertex costs one dot product */
+			static float	bl[ZSKEL_MAXBONES][3];
+			int		lc[3];
+			byte		a = (byte) CLAMP (0, (int)(alpha * 255.0f), 255);
+
+			for (k = 0; k < nj; k++)
+			{
+				const float	*m = skin[k];
+				float		s = sqrt (m[0]*m[0] + m[4]*m[4] + m[8]*m[8]);
+				s = s > 0 ? 1.0f / s : 0;
+				bl[k][0] = (m[0]*shadevec[0] + m[4]*shadevec[1] + m[8]*shadevec[2]) * s;
+				bl[k][1] = (m[1]*shadevec[0] + m[5]*shadevec[1] + m[9]*shadevec[2]) * s;
+				bl[k][2] = (m[2]*shadevec[0] + m[6]*shadevec[1] + m[10]*shadevec[2]) * s;
+			}
+			for (k = 0; k < 3; k++)
+				lc[k] = (int) CLAMP (0.0f, lightcolor[k] * 512.0f, 8192.0f);	/* 8.8 fixed, per 127.5 of shade */
+			for (i = 0; i < sk->numverts; i++)
+			{
+				const zskelvert_t	*v = &sk->verts[i];
+				const float		*l;
+				float			d;
+				int			b = 0, di, c;
+				if (v->weight[1] > v->weight[b]) b = 1;
+				if (v->weight[2] > v->weight[b]) b = 2;
+				if (v->weight[3] > v->weight[b]) b = 3;
+				l = bl[v->bone[b]];
+				d = v->normal[0]*l[0] + v->normal[1]*l[1] + v->normal[2]*l[2];
+				d = d < 0 ? 1 + d * (13.0f / 44.0f) : 1 + d;
+				di = (int)(d * 127.5f);		/* shade 0..2 as 0..255 */
+				if (di < 0) di = 0;
+				c = (lc[0] * di) >> 8; rgba[i*4+0] = (byte) (c > 255 ? 255 : c);
+				c = (lc[1] * di) >> 8; rgba[i*4+1] = (byte) (c > 255 ? 255 : c);
+				c = (lc[2] * di) >> 8; rgba[i*4+2] = (byte) (c > 255 ? 255 : c);
+				rgba[i*4+3] = a;
+			}
+			memcpy (vc->light, light, sizeof (light));
+			vc->rgba_valid = true;
+		}
 	}
+	else
 	for (i = 0; i < sk->numverts; i++)
 	{
 		const zskelvert_t	*v = &sk->verts[i];
-		float	m[12] = {0}, n[3], d, w;
+		float	mb[12], n[3], d, w;
+		const float	*m;
 		int	b;
-		for (b = 0; b < 4; b++)
+		if (v->weight[0] == 255)
+			m = skin[v->bone[0]];	/* one bone: no blending needed */
+		else
 		{
-			if (!v->weight[b])
-				continue;
-			w = v->weight[b] * (1.0f / 255.0f);
-			for (k = 0; k < 12; k++)
-				m[k] += skin[v->bone[b]][k] * w;
+			memset (mb, 0, sizeof (mb));
+			for (b = 0; b < 4; b++)
+			{
+				if (!v->weight[b])
+					continue;
+				w = v->weight[b] * (1.0f / 255.0f);
+				for (k = 0; k < 12; k++)
+					mb[k] += skin[v->bone[b]][k] * w;
+			}
+			m = mb;
 		}
 		xyz[i*3+0] = m[0]*v->xyz[0] + m[1]*v->xyz[1] + m[2]*v->xyz[2] + m[3];
 		xyz[i*3+1] = m[4]*v->xyz[0] + m[5]*v->xyz[1] + m[6]*v->xyz[2] + m[7];
@@ -1963,6 +2135,12 @@ static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, q
 		rgba[i*4+3] = (byte) CLAMP (0, (int)(alpha * 255.0f), 255);
 	}
 
+	if (zp_active)
+	{
+		double now = Sys_DoubleTime ();
+		zs_t_skin += now - zs_t_mark;
+		zs_t_mark = now;
+	}
 	GL_BindBuffer (GL_ARRAY_BUFFER, 0);
 	GL_BindBuffer (GL_ELEMENT_ARRAY_BUFFER, 0);
 	glEnableClientState (GL_VERTEX_ARRAY);
@@ -2018,6 +2196,14 @@ static void ZS_DrawCPU (zskel_t *sk, float (*skin)[12], const vec3_t shadevec, q
 	glDisableClientState (GL_VERTEX_ARRAY);
 	glColor4f (1, 1, 1, 1);
 	rs_aliaspolys += sk->numtris;
+	if (zp_active)
+	{
+		zs_t_gl += Sys_DoubleTime () - zs_t_mark;
+		zs_t_calls++;
+		zs_t_verts += sk->numverts;
+		zs_t_tris += sk->numtris;
+		zs_t_bones += sk->numjoints;
+	}
 }
 
 
@@ -2574,6 +2760,7 @@ void R_DrawSkelModel (entity_t *e)
 	float		alpha;
 	int		i, mode, njoints;
 	qboolean	cpu;
+	double		t_start = zp_active ? Sys_DoubleTime () : 0;
 
 	if (!sk || R_CullModelForEntity (e))
 		return;
@@ -2619,7 +2806,14 @@ void R_DrawSkelModel (entity_t *e)
 	}
 
 	if (cpu)
+	{
+		if (zp_active)
+		{	/* everything up to here: pose, lighting, GL state */
+			zs_t_mark = Sys_DoubleTime ();
+			zs_t_pose += zs_t_mark - t_start;
+		}
 		ZS_DrawCPU (sk, zs_bonebuf, shadevec, overbright, alpha, mode == kRenderNormal && alpha >= 1);
+	}
 	else
 	{
 	GL_UseProgramFunc (zs_program);
@@ -3114,6 +3308,19 @@ static void ZS_Check_f (void)
 	Con_Printf ("z_skelcheck: %d poses x %d bones, largest skin matrix difference %g\n", n, sk->numjoints, worst);
 }
 
+static void ZS_CpuInfo_f (void)
+{
+	Con_Printf ("z_skelcpu: cheap %d, animfps %g, skinned %d, reused %d\n", (int) z_skel_cheap.value,
+		z_skel_animfps.value, zs_stat_vmiss, zs_stat_vhit);
+	if (zs_t_calls)
+		Con_Printf ("z_skelcpu: %d draws, per draw: %d verts %d tris %d bones, pose %.1f us, skin %.1f us, gl %.1f us\n",
+			zs_t_calls, zs_t_verts / zs_t_calls, zs_t_tris / zs_t_calls, zs_t_bones / zs_t_calls,
+			zs_t_pose * 1e6 / zs_t_calls, zs_t_skin * 1e6 / zs_t_calls, zs_t_gl * 1e6 / zs_t_calls);
+	zs_stat_vmiss = zs_stat_vhit = 0;
+	zs_t_pose = zs_t_skin = zs_t_gl = 0;
+	zs_t_calls = zs_t_verts = zs_t_tris = zs_t_bones = 0;
+}
+
 void Zero_SkelInit (void)
 {
 	Cvar_RegisterVariable (&z_skel_fade);
@@ -3122,6 +3329,9 @@ void Zero_SkelInit (void)
 	Cvar_RegisterVariable (&z_skel_debug);	Cvar_RegisterVariable (&z_skel_animlod);
 	Cvar_RegisterVariable (&z_skel_animlod_dist);
 	Cvar_RegisterVariable (&z_skel_share);
+	Cvar_RegisterVariable (&z_skel_cheap);
+	Cvar_RegisterVariable (&z_skel_animfps);
+	Cmd_AddCommand ("z_skelcpu", ZS_CpuInfo_f);
 	Cmd_AddCommand ("z_skelcheck", ZS_Check_f);
 	Cmd_AddCommand ("z_skeltest", ZS_Test_f);
 	Cmd_AddCommand ("z_skelseq", ZS_Seq_f);
