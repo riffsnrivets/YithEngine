@@ -292,6 +292,7 @@ extern	cvar_t		developer;
 extern	cvar_t		max_edicts; //johnfitz
 
 extern	qboolean	host_initialized;	// true if into command execution
+extern	int		host_mapserial;		// Zero: +1 each time a map starts loading (Host_ClearMemory)
 extern	double		host_frametime;
 extern	byte		*host_colormap;
 extern	int		host_framecount;	// incremented every frame, never reset

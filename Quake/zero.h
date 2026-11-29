@@ -3,10 +3,10 @@
 #define ZERO_H
 
 #define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.7.0"
+#define ZERO_ENGINE_VERSION	"0.7.1"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
-extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality;
+extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality, z_content;
 extern cvar_t z_lod, z_lod1_px, z_lod2_px, z_lod_cheap_px, z_lod_debug;
 extern cvar_t z_lod_hyst;
 float Zero_LODThresholdScale (void);
@@ -28,6 +28,8 @@ qboolean	Zero_PS1Fixed (void);		/* z_ps1 on a GL without shaders */
 int		Zero_ViewScale (void);
 int		Zero_PS1FixedDepth (void);
 void		Zero_ServerTime (double seconds);	/* host.c: time of one server frame */
+void		Zero_ContentLatch (void);	/* host.c: a map starts loading, latch the content rung */
+void		Zero_ContentReport (void);	/* cl_parse.c: the map's models and sounds are loaded */
 qboolean	Zero_SkelModelStats (qmodel_t *m, int *tris, int *bones);	/* r_skel.c */
 void		Zero_TexFrameStats (int *maxside, const char **name, float *mb, int *count);	/* gl_texmgr.c */
 void		Zero_Bench_f (void);
@@ -42,6 +44,7 @@ void		GLSkel_CreateShaders (void);
 void		Zero_SkelAddTestEntity (void);
 void		Zero_SkelInit (void);
 void		Zero_SkelClearCache (void);
+void		Zero_SkelDropTestEnts (void);	/* r_skel.c: before the model entries are wiped */
 
 /* decals (r_decal.c, written by ChatGPT/Codex task K, wired by Claude) */
 enum { ZDECAL_BULLET, ZDECAL_BLOOD, ZDECAL_SCORCH };

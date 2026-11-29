@@ -320,6 +320,7 @@ typedef struct searchpath_s
 					// <userdir>/game1 have the same id.
 	char	filename[MAX_OSPATH];
 	pack_t	*pack;			// only one of filename / pack will be used
+	int	rungmask;		// Zero: bit N set = a rungN folder exists here
 	struct searchpath_s	*next;
 } searchpath_t;
 
@@ -337,6 +338,15 @@ void COM_WriteFile (const char *filename, const void *data, int len);
 int COM_OpenFile (const char *filename, int *handle, unsigned int *path_id);
 int COM_FOpenFile (const char *filename, FILE **file, unsigned int *path_id);
 qboolean COM_FileExists (const char *filename, unsigned int *path_id);
+
+/* Zero: content rung, cooked asset variants in rungN folders (see common.c) */
+#define COM_RUNG_PLAIN	4	/* this rung, the top of the power scale, reads the plain files only */
+qboolean COM_SetContentRung (int rung);	/* latch at map load; true = flush cached assets */
+int COM_ContentRung (void);
+int COM_RungFiles (void);		/* files opened from rung folders since the latch */
+qboolean COM_RungActive (void);
+int COM_RungModelScope (int on);	/* model files eligible too; returns the old state */
+qboolean COM_RungFileExists (const char *filename);
 void COM_CloseFile (int h);
 
 // these procedures open a file using COM_FindFile and loads it into a proper

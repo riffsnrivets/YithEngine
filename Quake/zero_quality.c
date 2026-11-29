@@ -16,6 +16,9 @@ What lives here
                     writes a small set of existing cvars, so everything stays tweakable,
                     and carries a content budget (see ztiers).
   * z_budget        compares the scene on screen with a rung's budget.
+  * z_content       content rung: which cooked variants of the assets (rungN folders, see
+                    common.c) a map is loaded with. -1 = the rung in use when the map starts
+                    loading, 0..4 = that rung. Latched per map, never changes inside one.
   * z_lines         3D view height in lines the rung renders at (0 = native).
   * z_autoquality   adaptive: measures real frame times and steps the tier down
                     (fast) or up (slow, with hysteresis) to hold z_targetfps.
@@ -35,6 +38,7 @@ cvar_t	z_fogcull_dist = {"z_fogcull_dist", "2048", CVAR_ARCHIVE};
 cvar_t	z_fogcull_start = {"z_fogcull_start", "0.3", CVAR_ARCHIVE};	// fraction of dist where fog begins
 cvar_t	z_fogcull_color = {"z_fogcull_color", "0.10 0.11 0.13", CVAR_ARCHIVE};	// used when the map has no fog
 cvar_t	z_quality = {"z_quality", "4", CVAR_ARCHIVE};
+cvar_t	z_content = {"z_content", "-1", CVAR_ARCHIVE};	/* content rung, -1 = follow the rung in use; read at map load only */
 cvar_t	z_lines = {"z_lines", "0", CVAR_NONE};	/* 3D view rendered at about this many lines, 0 = native; set by the rung */
 cvar_t	z_autoquality = {"z_autoquality", "1", CVAR_ARCHIVE};
 cvar_t	z_shadow_dist = {"z_shadow_dist", "768", CVAR_ARCHIVE};	/* r_shadows only within this distance, 0 = unlimited */
@@ -285,6 +289,63 @@ static void Zero_Budget_f (void)
 		Hunk_LowMark () / (1024.0 * 1024.0));
 	Con_Printf ("this machine: frame work %.2f ms, game logic %.3f ms per server frame (worst %.2f)\n",
 		zb_work_ms, zb_sv_ms, zb_sv_peak);
+	Con_Printf ("content rung %d, %d files from rung folders\n", COM_ContentRung (), COM_RungFiles ());
+}
+
+/* ------------------------------------------------------------------ content rung */
+
+/*
+Host_ClearMemory: a new map starts loading and nothing of it is loaded yet. The content rung
+is fixed here for the whole map; z_quality (or the adaptive tier) moving later does not touch
+it. If it differs from the previous map's, everything cached under the old rung goes, the way
+the "game" command does it (COM_Game_f): cached sounds and alias models (Cache_Flush), every
+model entry with its textures (Mod_ResetAll, R_NewGame). Brush models, sprites and skeletal models were
+already dropped by Mod_ClearAll, and sv / cl were zeroed just before.
+
+Mod_ResetAll hands the model entries out again from the first one, so nothing on the client
+may keep a model pointer across it. On a listen server CL_ClearState, which normally does
+that clearing, only runs later, when the server info arrives; the part of it that concerns
+model pointers is therefore done here first (see the comments below). Doing it early is safe:
+all of it is state of the map that has just ended, CL_ClearState clears the same things again,
+and nothing is drawn in between (cl.worldmodel is NULL, cls.signon is 0).
+*/
+void Zero_ContentLatch (void)
+{
+	int	rung = (int) z_content.value;
+
+	if (rung < 0 || rung > COM_RUNG_PLAIN)	/* -1: the rung in use */
+	{
+		if (z_tier_applied >= 0)
+			rung = z_tier_applied;
+		else	/* "+map" on the command line: no frame has run yet. Take the tier the first
+			   Zero_Frame is about to apply (same choice as there); nothing is applied here. */
+			rung = (z_autoquality.value && z_guessed_tier >= 0) ? z_guessed_tier : (int) z_quality.value;
+		rung = CLAMP (0, rung, ZTIERS - 1);
+	}
+	if (!COM_SetContentRung (rung))
+		return;		/* same rung as the last map, or no rung folders anywhere */
+	Con_DPrintf ("Zero: content rung %d, flushing cached models and sounds\n", rung);
+	S_StopAllSounds (true);	/* channels must not keep playing samples that are about to go */
+	R_Decals_Clear ();		/* decals hold entity pointers into the client state */
+	Zero_SkelClearCache ();		/* per-entity pose / LOD / share caches, keyed by entity and model */
+	Zero_SkelDropTestEnts ();	/* z_skeltest and z_skelbench entities: static, with model pointers */
+	memset (cl_temp_entities, 0, sizeof(cl_temp_entities));	/* entity_t.model */
+	memset (cl_beams, 0, sizeof(cl_beams));			/* beam_t.model */
+	memset (cl_static_entities, 0, sizeof(cl_static_entities));	/* unused now: cl.num_statics is 0 */
+	cl_numvisedicts = 0;		/* the list of entities to draw: pointers to all of the above */
+	/* not touched: cl (model_precache, viewent: zeroed by Host_ClearMemory just before);
+	   cl_entities, which is hunk memory of the old map that Hunk_FreeToLowMark has just
+	   zeroed, so every model pointer in it is already NULL */
+	Cache_Flush ();
+	Mod_ResetAll ();
+	R_NewGame ();		/* player skin pointers: their textures went with the models */
+}
+
+/* CL_ParseServerInfo, after the map's models and sounds are in */
+void Zero_ContentReport (void)
+{
+	if (COM_ContentRung () < COM_RUNG_PLAIN && COM_RungFiles () > 0)
+		Con_Printf ("Zero: content rung %d (rung folders in use)\n", COM_ContentRung ());
 }
 
 static void Zero_ApplyTier (int tier, qboolean announce)
@@ -347,6 +408,7 @@ steps up only after 3 windows above 150% of target (avoids see-sawing).
 void Zero_Frame (double frametime)
 {
 	static struct qmodel_s *lastworld;
+	static int lastserial;		/* host_mapserial: the world pointer alone can repeat across maps */
 	static double warmup_until;
 	float fps, target;
 
@@ -375,9 +437,10 @@ void Zero_Frame (double frametime)
 	if (!z_autoquality.value || cls.state != ca_connected || !cl.worldmodel || cls.signon < SIGNONS ||
 	    frametime <= 0 || frametime > 0.5)
 		return;
-	if (cl.worldmodel != lastworld)		// new map: ignore loading hitches for 3 seconds
+	if (cl.worldmodel != lastworld || host_mapserial != lastserial)		// new map: ignore loading hitches for 3 seconds
 	{
 		lastworld = cl.worldmodel;
+		lastserial = host_mapserial;
 		warmup_until = realtime + 3;
 		z_acc_time = 0;
 		z_acc_frames = 0;
@@ -446,6 +509,7 @@ void Zero_Init (void)
 	Cvar_RegisterVariable (&z_fogcull_color);
 	Cvar_RegisterVariable (&z_quality);
 	Cvar_SetCallback (&z_quality, Zero_Quality_f);
+	Cvar_RegisterVariable (&z_content);
 	Cvar_RegisterVariable (&z_autoquality);
 	Cvar_RegisterVariable (&z_liquidalpha);
 	Cvar_RegisterVariable (&z_shadow_dist);

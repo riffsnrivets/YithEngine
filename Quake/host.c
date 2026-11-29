@@ -57,6 +57,11 @@ client_t	*host_client;			// current client
 
 jmp_buf 	host_abortserver;
 
+/* Zero: counts map loads. "Is this another map?" must be asked of this number, not of the
+   cl.worldmodel pointer: after a model flush (Mod_ResetAll, content rung change or "game")
+   the next world takes the same mod_known slot and the pointer compares equal. */
+int		host_mapserial;
+
 byte		*host_colormap;
 
 cvar_t	host_framerate = {"host_framerate","0",CVAR_NONE};	// set for slow motion
@@ -565,6 +570,14 @@ void Host_ClearMemory (void)
 	free(sv.edicts); // ericw -- sv.edicts switched to use malloc()
 	memset (&sv, 0, sizeof(sv));
 	memset (&cl, 0, sizeof(cl));
+	host_mapserial++;	// Zero: every map load passes here, server and client
+	/* Zero: a map starts loading here, on a listen server (SV_SpawnServer) and on a remote
+	   client or demo (CL_ParseServerInfo -> CL_ClearState), before any of its models or
+	   sounds is loaded and with no model pointer left in sv or cl: the one place where the
+	   content rung is latched and, if it changed, the asset caches are flushed. A dedicated
+	   server has no content rung and always reads the plain files. */
+	if (!isDedicated)
+		Zero_ContentLatch ();
 }
 
 
@@ -700,7 +713,13 @@ void _Host_Frame (float time)
 	int			pass1, pass2, pass3;
 
 	if (setjmp (host_abortserver) )
+	{
+		/* Zero: Host_Error / Host_EndGame may have jumped out of a client-side model
+		   load with the rung lookup for model files still open; close it here, the one
+		   landing place of both long jumps */
+		COM_RungModelScope (0);
 		return;			// something bad happened, or the server disconnected
+	}
 
 // keep the random time dependent
 	rand ();

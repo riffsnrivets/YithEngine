@@ -402,7 +402,7 @@ void CL_ParseServerInfo (void)
 
 	for (i = 1; i < nummodels; i++)
 	{
-		cl.model_precache[i] = Mod_ForName (model_precache[i], false);
+		cl.model_precache[i] = Mod_ForNameClient (model_precache[i], false); // Zero: may be a cooked variant
 		if (cl.model_precache[i] == NULL)
 		{
 			Host_Error ("Model %s not found", model_precache[i]);
@@ -417,6 +417,7 @@ void CL_ParseServerInfo (void)
 		CL_KeepaliveMessage ();
 	}
 	S_EndPrecaching ();
+	Zero_ContentReport ();	// Zero: one line if files came from rung folders
 
 // local state
 	cl_entities[0].model = cl.worldmodel = cl.model_precache[1];

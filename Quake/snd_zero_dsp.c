@@ -134,6 +134,7 @@ typedef struct
 	double		next_probe_time;
 	vec3_t		last_probe_pos;
 	struct qmodel_s	*last_worldmodel;
+	int		last_mapserial;	/* host_mapserial: the pointer alone can repeat across maps */
 	float		last_horiz_avg;
 	float		last_horiz_aspect;
 	float		last_up_dist;
@@ -436,10 +437,11 @@ void S_ZeroDSP_UpdateEnv (const vec3_t listener_pos, double frametime)
 	if (!cl.worldmodel || !cl.worldmodel->nodes || cls.state != ca_connected || cls.signon < SIGNONS)
 		return;
 
-	if (cl.worldmodel != zdsp.last_worldmodel)
+	if (cl.worldmodel != zdsp.last_worldmodel || host_mapserial != zdsp.last_mapserial)
 	{
 		S_ZeroDSP_Reset ();
 		zdsp.last_worldmodel = cl.worldmodel;
+		zdsp.last_mapserial = host_mapserial;
 	}
 
 	VectorSubtract (listener_pos, zdsp.last_probe_pos, move_delta);

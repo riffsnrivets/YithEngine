@@ -1299,6 +1299,7 @@ typedef struct
 static zskel_lodcache_t	zs_lodcache[ZSKEL_LODCACHE_SIZE];
 static zskel_share_t	zs_share_table[ZSKEL_SHARE_SIZE];
 static const qmodel_t	*zs_cache_worldmodel;
+static int		zs_cache_mapserial;	/* host_mapserial: the pointer alone can repeat across maps */
 static const entity_t	*zs_cache_entities;
 
 /* Per-frame / benchmark telemetry counters */
@@ -1338,6 +1339,7 @@ void Zero_SkelClearCache (void)
 	memset (zs_lodcache, 0, sizeof (zs_lodcache));
 	memset (zs_share_table, 0, sizeof (zs_share_table));
 	zs_cache_worldmodel = cl.worldmodel;
+	zs_cache_mapserial = host_mapserial;
 	zs_cache_entities = cl_entities;
 }
 
@@ -1495,7 +1497,7 @@ static void ZS_DrawEntityPose (entity_t *e, zskel_t *sk, float (*model)[12], flo
 	size_t			mat_bytes;
 	zskel_lodcache_t	*lod_slot = NULL;
 
-	if (cl.worldmodel != zs_cache_worldmodel || cl_entities != zs_cache_entities)
+	if (cl.worldmodel != zs_cache_worldmodel || host_mapserial != zs_cache_mapserial || cl_entities != zs_cache_entities)
 		Zero_SkelClearCache ();
 
 	if (zs_bench_timing)
@@ -2944,6 +2946,17 @@ static qboolean		zs_test_on;
 static entity_t		zs_bench_ents[ZSKEL_MAXBENCH];
 static int		zs_bench_count;
 static const qmodel_t	*zs_bench_worldmodel;
+static int		zs_bench_mapserial;	/* host_mapserial at the time the bench entities were placed */
+
+/* the model entries are about to be wiped and reused (Zero_ContentLatch): the test and
+   bench entities point into them, so they go; z_skeltest / z_skelbench place them again */
+void Zero_SkelDropTestEnts (void)
+{
+	zs_test_on = false;
+	memset (&zs_test_ent, 0, sizeof (zs_test_ent));
+	zs_bench_count = 0;
+	memset (zs_bench_ents, 0, sizeof (zs_bench_ents));
+}
 
 static void ZS_Seq_f (void)
 {
@@ -2970,7 +2983,7 @@ static void ZS_Test_f (void)
 		zs_test_on = false;
 		return;
 	}
-	m = Mod_ForName (Cmd_Argv (1), false);
+	m = Mod_ForNameClient (Cmd_Argv (1), false);	/* drawn only: the content rung's variant */
 	if (!m)
 	{
 		Con_Printf ("z_skeltest: can't load %s\n", Cmd_Argv (1));
@@ -3024,10 +3037,11 @@ void Zero_SkelAddTestEntity (void)
 {
 	int i;
 
-	if (cl.worldmodel != zs_bench_worldmodel)
+	if (cl.worldmodel != zs_bench_worldmodel || host_mapserial != zs_bench_mapserial)
 	{
 		zs_bench_count = 0;
 		zs_bench_worldmodel = cl.worldmodel;
+		zs_bench_mapserial = host_mapserial;
 	}
 	if (zs_test_on && zs_test_ent.model && cl_numvisedicts < MAX_VISEDICTS)
 		cl_visedicts[cl_numvisedicts++] = &zs_test_ent;
@@ -3266,6 +3280,7 @@ static void ZS_Bench_f (void)
 	memset (zs_bench_ents, 0, sizeof (zs_bench_ents));
 	zs_bench_count = n_ents;
 	zs_bench_worldmodel = cl.worldmodel;
+	zs_bench_mapserial = host_mapserial;
 
 	old_animlod = z_skel_animlod.value;
 	old_share = z_skel_share.value;

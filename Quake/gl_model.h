@@ -426,6 +426,7 @@ typedef struct qmodel_s
 	struct zskel_s	*skel;	/* Zero: skeletal model data (mod_skel) */
 	struct qmodel_s *lod[2];
 	qboolean lod_checked;
+	qboolean	rungclient;	/* Zero: client-side entry read through the rung folders (Mod_ForNameClient) */
 	char		name[MAX_QPATH];
 	unsigned int	path_id;		// path id of the game directory
 							// that this model came from
@@ -525,6 +526,7 @@ void	Mod_Init (void);
 void	Mod_ClearAll (void);
 void	Mod_ResetAll (void); // for gamedir changes (Host_Game_f)
 qmodel_t *Mod_ForName (const char *name, qboolean crash);
+qmodel_t *Mod_ForNameClient (const char *name, qboolean crash); /* Zero: for drawing only, may be a cooked variant */
 qmodel_t *Mod_KnownModel (int index); /* includes optional, non-network LODs */
 void	*Mod_Extradata (qmodel_t *mod);	// handles caching
 void	Mod_TouchModel (const char *name);

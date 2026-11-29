@@ -1392,7 +1392,11 @@ void TexMgr_ReloadImage (gltexture_t *glt, int shirt, int pants)
 		//lump inside file
 		FILE *f;
 		int sz;
+		/* Zero: the offset belongs to the file the owner was read from; for a client-side
+		   rung entry that is the cooked model, so look it up the same way */
+		int rungscope = COM_RungModelScope (glt->owner && glt->owner->rungclient);
 		COM_FOpenFile(glt->source_file, &f, NULL);
+		COM_RungModelScope (rungscope);
 		if (!f) goto invalid;
 		fseek (f, glt->source_offset, SEEK_CUR);
 		size = glt->source_width * glt->source_height;

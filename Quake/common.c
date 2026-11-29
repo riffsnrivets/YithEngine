@@ -1775,16 +1775,148 @@ long COM_filelength (FILE *f)
 
 /*
 ===========
-COM_FindFile
+Zero: content rung -- cooked asset variants in rungN folders
 
-Finds the file in the search path.
-Sets com_filesize and one of handle or file
-If neither of file or handle is set, this
-can be used for detecting a file's presence.
+The data pipeline cooks lighter variants of assets for the lower rungs of the
+power scale and puts them, under the same game-relative name, in a folder
+rung0 .. rung3 of a game directory (loose files, or "rungN/..." entries of a
+pak). With content rung R below COM_RUNG_PLAIN an eligible name is looked up as
+rungR/<name>, rung(R+1)/<name> .. rung3/<name> and then <name>, inside each game
+directory in turn: a game directory later in the search order (a mod) still wins
+over the base game, as it always did. The loose folder and the paks of one game
+directory (same path_id) are searched together.
+
+Eligible are presentation assets only, by prefix (models/ textures/ sound/
+progs/) and extension:
+  .png .tga .pcx .wav     always. Pixels and samples never reach the simulation.
+  .mdl .spr .iqm .zsk     only while a client-side model entry is being loaded
+                          (COM_RungModelScope, see Mod_ForNameClient). The server
+                          takes bounds, sequences, hitboxes and attachments from
+                          models, so it always reads the plain files.
+Never .bsp .dat .cfg .lua .lit .ent or anything else.
+
+The rung is latched by COM_SetContentRung when a map starts loading. A dedicated
+server never latches and stays at COM_RUNG_PLAIN. com_rungpaths counts the search
+path entries that hold a rung folder: while it is 0 (no cooked content installed)
+COM_FindFile takes exactly the path it took before.
 ===========
 */
-static int COM_FindFile (const char *filename, int *handle, FILE **file,
-							unsigned int *path_id)
+static int	com_contentrung = COM_RUNG_PLAIN;	/* latched content rung */
+static int	com_rungpaths;		/* search path entries with a rungN folder */
+static int	com_rungfiles;		/* files opened from rung folders since the latch */
+static int	com_rungmodels;		/* nonzero: model files are eligible too */
+static qboolean	com_runghit;		/* the last COM_FindFile ended in a rung folder */
+static qboolean	com_rungdirty;		/* a rung file was handed out since the last flush */
+
+/* looks again for rungN folders: bit N of rungmask for every search path entry */
+static void COM_RungRescan (void)
+{
+	searchpath_t	*search;
+	char		name[MAX_OSPATH];
+	const char	*n;
+	int		i, r;
+
+	com_rungpaths = 0;
+	for (search = com_searchpaths; search; search = search->next)
+	{
+		search->rungmask = 0;
+		if (search->pack)
+		{
+			for (i = 0; i < search->pack->numfiles; i++)
+			{
+				n = search->pack->files[i].name;
+				if (!strncmp (n, "rung", 4) && n[4] >= '0' && n[4] < '0' + COM_RUNG_PLAIN && n[5] == '/')
+					search->rungmask |= 1 << (n[4] - '0');
+			}
+		}
+		else
+		{
+			for (r = 0; r < COM_RUNG_PLAIN; r++)
+			{
+				q_snprintf (name, sizeof(name), "%s/rung%d", search->filename, r);
+				if (Sys_FileType (name) == FS_ENT_DIRECTORY)
+					search->rungmask |= 1 << r;
+			}
+		}
+		if (search->rungmask)
+			com_rungpaths++;
+	}
+}
+
+static qboolean COM_RungEligible (const char *filename)
+{
+	const char	*ext;
+
+	if (q_strncasecmp (filename, "models/", 7) && q_strncasecmp (filename, "textures/", 9) &&
+	    q_strncasecmp (filename, "sound/", 6) && q_strncasecmp (filename, "progs/", 6))
+		return false;
+	ext = COM_FileGetExtension (filename);
+	if (!q_strcasecmp (ext, "png") || !q_strcasecmp (ext, "tga") || !q_strcasecmp (ext, "pcx") ||
+	    !q_strcasecmp (ext, "wav"))
+		return true;
+	if (com_rungmodels && (!q_strcasecmp (ext, "mdl") || !q_strcasecmp (ext, "spr") ||
+	    !q_strcasecmp (ext, "iqm") || !q_strcasecmp (ext, "zsk")))
+		return true;
+	return false;
+}
+
+/*
+Called when a map starts loading (Zero_ContentLatch). Returns true when assets
+cached under the previous rung must be thrown away: the rung changed and rung
+folders exist now or were used before.
+*/
+qboolean COM_SetContentRung (int rung)
+{
+	qboolean	flush;
+
+	rung = CLAMP (0, rung, COM_RUNG_PLAIN);
+	COM_RungRescan ();	/* folders may have been added while the engine ran */
+	flush = (rung != com_contentrung) && (com_rungpaths || com_rungdirty);
+	com_contentrung = rung;
+	com_rungfiles = 0;
+	com_rungmodels = 0;	/* a Host_Error in a model loader may have left it set */
+	if (flush)
+		com_rungdirty = false;
+	return flush;
+}
+
+int COM_ContentRung (void)
+{
+	return com_contentrung;
+}
+
+int COM_RungFiles (void)
+{
+	return com_rungfiles;
+}
+
+/* true when a lookup can end in a rung folder at all */
+qboolean COM_RungActive (void)
+{
+	return com_contentrung < COM_RUNG_PLAIN && com_rungpaths;
+}
+
+/* opens (or closes) the rung lookup for model files; returns the previous state */
+int COM_RungModelScope (int on)
+{
+	int	old = com_rungmodels;
+	com_rungmodels = on;
+	return old;
+}
+
+/*
+===========
+COM_FindFileIn
+
+Looks for the file in the search path entries from first up to, not including,
+end. Sets com_filesize and one of handle or file. Returns -2 when the name is in
+none of them (the old COM_FindFile loop; Zero: range and rungbit added).
+rungbit: only entries known to hold that rung folder are looked at, 0 = all.
+===========
+*/
+static int COM_FindFileIn (const char *filename, int *handle, FILE **file,
+							unsigned int *path_id,
+							searchpath_t *first, searchpath_t *end, int rungbit)
 {
 	searchpath_t	*search;
 	char		netpath[MAX_OSPATH];
@@ -1799,8 +1931,10 @@ static int COM_FindFile (const char *filename, int *handle, FILE **file,
 //
 // search through the path, one element at a time
 //
-	for (search = com_searchpaths; search; search = search->next)
+	for (search = first; search != end; search = search->next)
 	{
+		if (rungbit && !(search->rungmask & rungbit))
+			continue;	/* Zero: no such rung folder here */
 		if (search->pack)	/* look through all the pak file elements */
 		{
 			pak = search->pack;
@@ -1864,6 +1998,89 @@ static int COM_FindFile (const char *filename, int *handle, FILE **file,
 			}
 		}
 	}
+
+	return -2;
+}
+
+/*
+===========
+COM_FindFileRung
+
+Zero: the search for an eligible name while a content rung is latched. One game
+directory (search path entries with the same path_id) at a time: its rung
+folders from the latched rung upwards, then the plain name. No recursion, the
+rung names are built here and go straight to COM_FindFileIn.
+===========
+*/
+static int COM_FindFileRung (const char *filename, int *handle, FILE **file,
+							unsigned int *path_id)
+{
+	searchpath_t	*group, *end;
+	char		rungname[MAX_OSPATH];
+	int		r, mask, ret;
+
+	for (group = com_searchpaths; group; group = end)
+	{
+		mask = 0;
+		for (end = group; end && end->path_id == group->path_id; end = end->next)
+			mask |= end->rungmask;
+		for (r = com_contentrung; mask && r < COM_RUNG_PLAIN; r++)
+		{
+			if (!(mask & (1 << r)))
+				continue;
+			if (q_snprintf (rungname, sizeof(rungname), "rung%d/%s", r, filename) >= (int)sizeof(rungname))
+				continue;
+			ret = COM_FindFileIn (rungname, handle, file, path_id, group, end, 1 << r);
+			if (ret == -2)
+				continue;
+			com_runghit = true;
+			if (handle || file)	/* opened, not only probed */
+			{
+				com_rungfiles++;
+				com_rungdirty = true;
+				Con_DPrintf2 ("FindFile: %s from rung%d\n", filename, r);
+			}
+			return ret;
+		}
+		ret = COM_FindFileIn (filename, handle, file, path_id, group, end, 0);
+		if (ret != -2)
+			return ret;
+	}
+	return -2;
+}
+
+/* true when the name would be taken from a rung folder now (nothing is opened or counted) */
+qboolean COM_RungFileExists (const char *filename)
+{
+	if (!COM_RungActive () || !COM_RungEligible (filename))
+		return false;
+	com_runghit = false;
+	return COM_FindFileRung (filename, NULL, NULL, NULL) != -2 && com_runghit;
+}
+
+/*
+===========
+COM_FindFile
+
+Finds the file in the search path.
+Sets com_filesize and one of handle or file
+If neither of file or handle is set, this
+can be used for detecting a file's presence.
+===========
+*/
+static int COM_FindFile (const char *filename, int *handle, FILE **file,
+							unsigned int *path_id)
+{
+	int		ret;
+
+	/* Zero: cooked variants first, when a content rung is latched and rung folders exist */
+	com_runghit = false;
+	if (com_contentrung < COM_RUNG_PLAIN && com_rungpaths && COM_RungEligible (filename))
+		ret = COM_FindFileRung (filename, handle, file, path_id);
+	else
+		ret = COM_FindFileIn (filename, handle, file, path_id, com_searchpaths, NULL, 0);
+	if (ret != -2)
+		return ret;
 
 	if (strcmp(COM_FileGetExtension(filename), "pcx") != 0
 		&& strcmp(COM_FileGetExtension(filename), "tga") != 0
@@ -2394,6 +2611,8 @@ static void COM_Game_f (void)
 						   host_parms->userdir : com_basedir,
 					GAMENAME);
 		}
+
+		COM_RungRescan ();	// Zero: rung folders of the new game directories
 
 		//clear out and reload appropriate data
 		LOC_Shutdown();

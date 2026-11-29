@@ -277,7 +277,9 @@ Mod_FindName
 
 ==================
 */
-static qmodel_t *Mod_FindName (const char *name)
+/* Zero: rungclient picks between the plain entry (server, and client when there is
+   no cooked variant) and the client-side entry read through the rung folders */
+static qmodel_t *Mod_FindNameRung (const char *name, qboolean rungclient)
 {
 	int		i;
 	qmodel_t	*mod;
@@ -290,7 +292,7 @@ static qmodel_t *Mod_FindName (const char *name)
 //
 	for (i=0 , mod=mod_known ; i<mod_numknown ; i++, mod++)
 	{
-		if (!strcmp (mod->name, name) )
+		if (!strcmp (mod->name, name) && mod->rungclient == rungclient)
 			break;
 	}
 
@@ -300,10 +302,16 @@ static qmodel_t *Mod_FindName (const char *name)
 			Sys_Error ("mod_numknown == MAX_MOD_KNOWN");
 		q_strlcpy (mod->name, name, MAX_QPATH);
 		mod->needload = true;
+		mod->rungclient = rungclient;
 		mod_numknown++;
 	}
 
 	return mod;
+}
+
+static qmodel_t *Mod_FindName (const char *name)
+{
+	return Mod_FindNameRung (name, false);
 }
 
 /*
@@ -368,7 +376,7 @@ static void Mod_LoadAliasLODs (qmodel_t *mod)
 		q_snprintf (name, sizeof(name), "%.*s_lod%d.mdl", (int)len - 4, mod->name, i + 1);
 		if (!COM_FileExists (name, &path_id) || path_id < mod->path_id)
 			continue;
-		child = Mod_ForName (name, false);
+		child = Mod_LoadModel (Mod_FindNameRung (name, mod->rungclient), false); /* Zero: same side as the parent */
 		hdr = child && child->type == mod_alias ? (aliashdr_t *)Cache_Check (&child->cache) : NULL;
 		compatible = hdr && child->numframes == mod->numframes && hdr->numskins == numskins &&
 		             (child->flags & MF_HOLEY) == (mod->flags & MF_HOLEY);
@@ -406,6 +414,7 @@ static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 	byte	*buf;
 	byte	stackbuf[1024];		// avoid dirtying the cache heap
 	int	mod_type;
+	int	rungscope;
 
 	if (!mod->needload)
 	{
@@ -429,9 +438,14 @@ static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 //
 // load the file
 //
+	/* Zero: model files (.mdl .spr .iqm .zsk, LOD children) come from the rung folders only
+	   for a client-side entry. Set from the entry on every load, also when the cache reloads
+	   it, so a server load (plain entry) can never see a cooked model. */
+	rungscope = COM_RungModelScope (mod->rungclient);
 	buf = COM_LoadStackFile (mod->name, stackbuf, sizeof(stackbuf), & mod->path_id);
 	if (!buf)
 	{
+		COM_RungModelScope (rungscope);
 		if (crash)
 			Host_Error ("Mod_LoadModel: %s not found", mod->name); //johnfitz -- was "Mod_NumForName"
 		return NULL;
@@ -477,6 +491,7 @@ static qmodel_t *Mod_LoadModel (qmodel_t *mod, qboolean crash)
 		break;
 	}
 
+	COM_RungModelScope (rungscope);
 	return mod;
 }
 
@@ -494,6 +509,56 @@ qmodel_t *Mod_ForName (const char *name, qboolean crash)
 	mod = Mod_FindName (name);
 
 	return Mod_LoadModel (mod, crash);
+}
+
+/*
+==================
+Mod_ForNameClient
+
+Zero: a model the client only draws. With a content rung latched and a cooked
+variant of the model in a rung folder (the model file itself, the .zsk of a
+skeletal model or a _lod file of an alias model) it gets an entry of its own,
+read through the rung folders. Mod_ForName, which the server uses for bounds,
+sequences and hitboxes, keeps reading the plain files into the plain entry, so
+the simulation does not depend on the content rung even on a listen server.
+Without a cooked variant both share the plain entry, as before.
+==================
+*/
+static qboolean Mod_HasRungVariant (const char *name)
+{
+	char		alt[MAX_QPATH];
+	const char	*ext;
+	size_t		len;
+	int		i, rungscope;
+	qboolean	found;
+
+	if (!COM_RungActive ())	/* top rung or no rung folders installed: the common case */
+		return false;
+	len = strlen (name);
+	if (len < 5 || len + 5 >= sizeof(alt))
+		return false;
+	ext = COM_FileGetExtension (name);
+	rungscope = COM_RungModelScope (true);
+	found = COM_RungFileExists (name);
+	if (!found && !q_strcasecmp (ext, "iqm"))
+	{
+		q_snprintf (alt, sizeof(alt), "%.*s.zsk", (int)len - 4, name);
+		found = COM_RungFileExists (alt);
+	}
+	for (i = 1; !found && i <= 2 && !q_strcasecmp (ext, "mdl"); i++)
+	{
+		q_snprintf (alt, sizeof(alt), "%.*s_lod%d.mdl", (int)len - 4, name, i);
+		found = COM_RungFileExists (alt);
+	}
+	COM_RungModelScope (rungscope);
+	return found;
+}
+
+qmodel_t *Mod_ForNameClient (const char *name, qboolean crash)
+{
+	if (!Mod_HasRungVariant (name))
+		return Mod_ForName (name, crash);
+	return Mod_LoadModel (Mod_FindNameRung (name, true), crash);
 }
 
 
