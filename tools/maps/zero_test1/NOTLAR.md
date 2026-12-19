@@ -1,5 +1,7 @@
 # Görev U — Test Haritası `zero_test1` (`NOTLAR.md`)
 
+> **K0 notu (19 Aralık 2026):** id Software dosyaları depodan çıkarıldı. Derlenmiş `zero_test1.bsp` (içinde id dokuları vardı) artık depoda değil ve `build_map.cmd` PAK0.PAK'tan doku çıkarmıyor. Harita M1a'da özgün dokularla yeniden derlenecek; o zamana kadar `qbsp` id doku adlarını bulamaz.
+
 ## 1. Teslim Edilen Dosyalar ve Özet
 
 Tüm çalışmalar yalnızca `C:\Quake Zero\zero_engine\team\U_antigravity\` dizininde yürütülmüş, motor `.exe`'leri çalıştırılmamış ve harita `C:\Qtools\tools\ericw-tools\bin\` (`qbsp`, `vis`, `light`) ile sıfır sızıntı (`0 leak`) ve sıfır uyarıyla derlenmiştir:
