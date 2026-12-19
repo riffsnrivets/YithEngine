@@ -23,17 +23,34 @@ except ImportError:
     Image = None
 import zlib
 
-from zmdl_lod import Model, Frame, Pose, HEADER, I32, Simplifier, assert_metadata, read_mdl
+from zmdl_lod import Model, Frame, Pose, HEADER, I32, Simplifier, assert_metadata, read_mdl, read_pak
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_PALETTE = Path(r'C:\Qtools\src\maps\generator\palette.lmp')
+# The Quake palette is id Software's and is not in the repository: without --palette it
+# comes from the user's own id1 folder (ZERO_ID1, default C:\Quake Zero\id1).
+DEFAULT_ID1 = Path(os.environ.get('ZERO_ID1', r'C:\Quake Zero\id1'))
 MF_HOLEY = 1 << 14
 WEIGHTS = np.array((0.2126, 0.7152, 0.0722), dtype=np.float64)
 
 
+def user_palette() -> tuple[bytes, Path]:
+    """Palette bytes and their source, from DEFAULT_PALETTE or the user's id1."""
+    for loose in (DEFAULT_PALETTE, DEFAULT_ID1 / 'gfx' / 'palette.lmp'):
+        if loose.is_file():
+            return loose.read_bytes(), loose
+    for name in ('pak0.pak', 'PAK0.PAK'):
+        pak = DEFAULT_ID1 / name
+        if pak.is_file():
+            return read_pak(pak, 'gfx/palette.lmp'), pak
+    raise FileNotFoundError('no Quake palette: pass --palette, or set ZERO_ID1 to your id1 folder')
+
+
 def load_palette(path: Path | None = None) -> np.ndarray:
-    path = path or (DEFAULT_PALETTE if DEFAULT_PALETTE.is_file() else HERE / 'palette.lmp')
-    raw = path.read_bytes()
+    if path:
+        raw = path.read_bytes()
+    else:
+        raw, path = user_palette()
     if len(raw) != 768:
         raise ValueError(f'{path}: palette must contain exactly 768 bytes')
     return np.frombuffer(raw, np.uint8).reshape(256, 3).copy()

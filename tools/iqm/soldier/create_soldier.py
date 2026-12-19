@@ -23,8 +23,10 @@ import iqm_check
 
 OUT_DIR = os.path.join(SCRIPT_DIR, "out")
 MODELS_DIR = os.path.join(OUT_DIR, "models")
-PAK0_PATH = r"C:\Quake Zero\id1\PAK0.PAK"
-PALETTE_PATH = r"C:\Quake Zero\id1\gfx\palette.lmp"
+# The Quake palette is id Software's and is not in the repository: it is read from the user's
+# own id1 (ZERO_PALETTE for a loose palette.lmp, ZERO_PAK0 for the PAK it is in).
+PAK0_PATH = os.environ.get("ZERO_PAK0", r"C:\Quake Zero\id1\PAK0.PAK")
+PALETTE_PATH = os.environ.get("ZERO_PALETTE", r"C:\Quake Zero\id1\gfx\palette.lmp")
 
 
 # ============================================================================

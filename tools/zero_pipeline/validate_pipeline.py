@@ -36,9 +36,17 @@ def command(script, *args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--pak', type=Path, default=Path(r'C:\Quake Zero\id1\PAK0.PAK'))
+    parser.add_argument('--palette', type=Path)
     args = parser.parse_args()
+    if not args.pak.is_file():
+        print(f'SKIP: {args.pak} not found (the knight round trip needs your own id1 PAK0)')
+        return
     before = digest(args.pak)
-    palette = ROOT / 'palette.lmp'
+    # The palette is id Software's: take it from the user's PAK, never from the repository.
+    palette = args.palette or ROOT / 'out' / 'palette.lmp'
+    if not args.palette:
+        palette.parent.mkdir(parents=True, exist_ok=True)
+        palette.write_bytes(read_pak(args.pak, 'gfx/palette.lmp'))
     source, doc = cube_fixture(ROOT / 'examples' / 'cube')
     cube_out = ROOT / 'out' / 'cube.mdl'
     game = ROOT / 'fake_game'

@@ -23,15 +23,17 @@ Generates:
      showcase panel below it.
 """
 
+import argparse
 import os
 import struct
 from PIL import Image, ImageDraw
 
-PAK0_PATH = r"C:\Quake Zero\id1\PAK0.PAK"
+# The palette and the preview wall texture are id Software's: they are read from the user's
+# own PAK0 (--pak, or ZERO_PAK0) and never written into the repository.
+PAK0_PATH = os.environ.get("ZERO_PAK0", r"C:\Quake Zero\id1\PAK0.PAK")
 OUT_DIR = os.path.dirname(os.path.abspath(__file__))
 OUT_DECALS = os.path.join(OUT_DIR, "zero_decals.png")
 OUT_PREVIEW = os.path.join(OUT_DIR, "zero_decals_preview.png")
-OUT_PALETTE_COPY = os.path.join(OUT_DIR, "palette.lmp")
 
 
 def read_pak_entries(pak_path):
@@ -56,8 +58,6 @@ def load_quake_palette(pak_path):
     with open(pak_path, "rb") as f:
         f.seek(off)
         pal_bytes = f.read(length)
-    with open(OUT_PALETTE_COPY, "wb") as out_f:
-        out_f.write(pal_bytes)
     palette = [
         (pal_bytes[i * 3], pal_bytes[i * 3 + 1], pal_bytes[i * 3 + 2])
         for i in range(256)
@@ -381,6 +381,10 @@ def build_preview(atlas, cells, palette):
 
 
 def main():
+    global PAK0_PATH
+    parser = argparse.ArgumentParser(description="Generate and validate zero_decals.png")
+    parser.add_argument("--pak", default=PAK0_PATH, help="your own id1 PAK0.PAK")
+    PAK0_PATH = parser.parse_args().pak
     palette = load_quake_palette(PAK0_PATH)
     atlas, cells = build_zero_decals(palette)
     import scorch_cell

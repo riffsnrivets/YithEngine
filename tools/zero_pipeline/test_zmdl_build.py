@@ -68,10 +68,13 @@ def check_geometry_uv(source_doc, model):
 
 class BuilderTests(unittest.TestCase):
     def setUp(self):
+        try:
+            self.palette = b.load_palette()
+        except FileNotFoundError as error:
+            self.skipTest(str(error))
         self.temp = tempfile.TemporaryDirectory(dir=ROOT)
         self.folder = Path(self.temp.name)
         self.source, self.doc = cube_fixture(self.folder)
-        self.palette = b.load_palette(ROOT / 'palette.lmp')
 
     def tearDown(self):
         self.temp.cleanup()

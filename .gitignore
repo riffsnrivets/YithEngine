@@ -7,3 +7,8 @@ ciktilar/
 izinler/
 __pycache__/
 *.pyc
+# id Software data (K0): read from the user's own id1 at run time, never committed
+palette.lmp
+tools/fx/zero_decals_preview.png
+tools/zero_pipeline/out/
+Misc/qs_pak/quakespasm.pak
