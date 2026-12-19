@@ -175,6 +175,21 @@ void Host_Error (const char *error, ...)
 
 	if (sv.active)
 		Host_ShutdownServer (false);
+	else
+	{	// Zero: a level change or restart that failed half way left its clients connected
+		// (the next map would refuse them) and perhaps a script state in the middle of a call
+		int	i;
+		ZeroLua_Abandon ();
+		Zero_GameMapEnd ();
+		for (i = 0; i < svs.maxclients; i++)
+			if (svs.clients[i].active)
+			{
+				NET_Close (svs.clients[i].netconnection);
+				net_activeconnections--;
+			}
+		if (svs.clients)
+			memset (svs.clients, 0, svs.maxclientslimit*sizeof(client_t));
+	}
 
 	if (cls.state == ca_dedicated)
 		Sys_Error ("Host_Error: %s\n",string);	// dedicated servers exit

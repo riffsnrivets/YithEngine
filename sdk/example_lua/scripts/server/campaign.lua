@@ -78,7 +78,9 @@ end
 
 -- the first level always starts healthy, also after the end screen
 function M.player_spawn(player)
-  if level and not engine.persisted() then engine.player_set(player, { health = 100, armor = 0 }) end
+  if not level or engine.persisted() then return end
+  local e = engine.get(player)
+  if e and e.health > 0 then engine.player_set(player, { health = 100, armor = 0 }) end
 end
 
 function M.player_input(input)
@@ -101,6 +103,7 @@ function M.load_state(data)
   level, ended, exits, pending = nil, nil, {}, {}
   if data then
     level, ended, ended_at = data.level, data.ended, engine.time()
+    weapons.start_with({ 1 })
     for _, e in ipairs(data.exits) do
       make(engine.spawn("lua_exit"), { x = e.x, y = e.y, z = e.z }, e.next)
     end

@@ -1530,6 +1530,7 @@ static int L_slot (lua_State *L)
    long as the player's spawn parms: written by a level change, kept by "restart", cleared by "map"
    (a new game), stored in and restored from the .zls beside a savegame. */
 static char	*zl_persist;		/* malloc'd, NULL = nothing carried over */
+static int	zl_loading;		/* a savegame is being restored: no map_start, load() later */
 static qboolean	zl_map_ending;		/* inside game.map_end */
 
 static void ZL_SetPersist (const char *literal)
@@ -1540,6 +1541,7 @@ static void ZL_SetPersist (const char *literal)
 
 void ZeroLua_NewGame (void)
 {
+	zl_loading = 0;		/* still set when the last load ended in Host_Error */
 	ZL_SetPersist (NULL);
 }
 
@@ -1590,7 +1592,7 @@ static int L_changelevel (lua_State *L)
 		return luaL_error (L, "changelevel: the map is already ending");
 	if (!COM_FileExists (va ("maps/%s.bsp", name), NULL))
 		return luaL_error (L, "changelevel: there is no map '%s'", name);
-	if (svs.changelevel_issued)	/* same rule as QuakeC's changelevel */
+	if (svs.changelevel_issued || zl_loading)	/* same rule as QuakeC's changelevel; and not while a save loads */
 	{
 		lua_pushboolean (L, 0);
 		return 1;
@@ -1965,7 +1967,6 @@ static void LG_Shutdown (zctx_t *ctx)
 	zl_qc.Shutdown (ctx);
 }
 
-static int zl_loading;	/* a savegame is being restored: no map_start, load() later */
 static char zl_mapname[MAX_QPATH];
 
 void ZeroLua_SetLoading (int loading)
@@ -2105,39 +2106,49 @@ static void ZL_Restore (const char *text, qboolean with_persist)
 	ZeroLua_ResetQuota ();
 }
 
+/* before the .sav is opened: a failing game.save() must not cost the player the old save */
+static char	*zl_savedata;
+
+void ZeroLua_SavePrepare (void)
+{
+	const char *data;
+	free (zl_savedata);
+	zl_savedata = NULL;
+	if (!zl.L)
+		return;
+	ZeroLua_ResetQuota ();
+	data = ZL_LiteralHook ("save", NULL);
+	if (!zl.L)
+		return;
+	zl_savedata = strdup (data ? data : "nil");
+	lua_settop (zl.L, 0);
+}
+
 void ZeroLua_Save (const char *savename)
 {
 	char		path[MAX_OSPATH];
 	FILE		*f;
 	uint32_t	rng[4];
-	const char	*data;
-	lua_State	*L = zl.L;
 
 	q_snprintf (path, sizeof (path), "%s/%s", com_gamedir, savename);
 	COM_StripExtension (path, path, sizeof (path));
 	q_strlcat (path, ".zls", sizeof (path));
-	if (!L)
-	{
-		remove (path);	/* no stale script state next to a plain save */
-		return;
-	}
-	ZeroLua_ResetQuota ();
-	data = ZL_LiteralHook ("save", NULL);
-	if (!data)
+	remove (path);	/* no stale script state next to a new save */
+	if (!zl_savedata)
 		return;
 	f = fopen (path, "w");
 	if (!f)
 	{
 		Con_Printf ("ERROR: couldn't write %s\n", path);
-		lua_settop (L, 0);
 		return;
 	}
 	Zero_GameRngGet (rng);
-	fprintf (f, "ZLS 1\nrng %u %u %u %u\n%s\n", rng[0], rng[1], rng[2], rng[3], data);
+	fprintf (f, "ZLS 1\nrng %u %u %u %u\n%s\n", rng[0], rng[1], rng[2], rng[3], zl_savedata);
 	if (zl_persist)
 		fprintf (f, ", %s\n", zl_persist);	/* a second value; engines before M2a read the first only */
 	fclose (f);
-	lua_settop (L, 0);
+	free (zl_savedata);
+	zl_savedata = NULL;
 }
 
 void ZeroLua_AfterLoad (const char *savename)
@@ -2214,7 +2225,7 @@ static void ZL_Reload_f (void)
 {
 	const char	*data;
 	char		*state;
-	qboolean	has_state, spawned[MAX_SCOREBOARD];
+	qboolean	spawned[MAX_SCOREBOARD];
 	int		i;
 
 	if (cmd_source != src_command)
@@ -2230,7 +2241,12 @@ static void ZL_Reload_f (void)
 		return;
 	}
 	ZeroLua_ResetQuota ();
-	has_state = ZL_GetHook (NULL, "save");
+	if (!ZL_GetHook (NULL, "save"))
+	{	/* the map's own entities could not be made again */
+		Con_Printf ("z_lua_reload: the scripts have no game.save, restarting the map\n");
+		Cbuf_AddText ("restart\n");
+		return;
+	}
 	lua_settop (zl.L, 0);
 	data = ZL_LiteralHook ("save", NULL);
 	if (!data)
@@ -2251,19 +2267,17 @@ static void ZL_Reload_f (void)
 	ZL_Open ();
 	for (i = 0; i < MAX_SCOREBOARD; i++)
 		zl_wp[i].spawned = spawned[i];	/* a game.player_spawn that is still due */
-	if (has_state)
-		ZL_Restore (state, false);
-	else
-		ZL_CallMapHook ("map_start");	/* nothing to carry over: the rules start again */
+	ZL_Restore (state, false);
 	free (state);
 	ZeroLua_ResetQuota ();
 	ZeroLuaCL_Reload ();
-	Con_Printf ("z_lua_reload: scripts reloaded%s\n", has_state ? "" : " (no game.save: rules started again)");
+	Con_Printf ("z_lua_reload: scripts reloaded\n");
 }
 
 static void LG_MapEnd (zctx_t *ctx)
 {
 	zl_map_ending = true;
+	ZeroLua_ResetQuota ();
 	ZL_CallHook ("map_end", 0, false);
 	zl_map_ending = false;
 	ZL_Close ();
@@ -2296,7 +2310,7 @@ static zresult_t LG_SimEvents (zctx_t *ctx, const zsimevent_t *ev, uint32_t coun
 		case ZEV_FRAME_START:
 			ZeroLua_ResetQuota ();
 			r = zl_qc.SimEvents (ctx, ev, 1);
-			if (zl.L && ZL_GetHook (NULL, "tick"))
+			if (zl.L && !zl_loading && ZL_GetHook (NULL, "tick"))	/* not before map_start or load */
 			{
 				double t;
 				zl_api->Time (zl_ctx, &t);

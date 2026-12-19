@@ -950,9 +950,9 @@ static void Host_Changelevel_f (void)
 	if (cls.state != ca_dedicated)
 		IN_Activate();	// -- S.A.
 	key_dest = key_game;	// remove console or menu
-	SV_SaveSpawnparms ();
 	q_strlcpy (level, Cmd_Argv(1), sizeof(level));
 	ZeroLua_LevelChange (level);	// Zero: game.persist()
+	SV_SaveSpawnparms ();
 	SV_SpawnServer (level);
 	// also issue an error if spawn failed -- O.S.
 	if (!sv.active)
@@ -1129,6 +1129,8 @@ static void Host_Savegame_f (void)
 			return;
 		}
 	}
+
+	ZeroLua_SavePrepare ();	// Zero: game.save() may end the game, so before the file is opened
 
 	q_snprintf (name, sizeof(name), "%s/%s", com_gamedir, Cmd_Argv(1));
 	COM_AddExtension (name, ".sav", sizeof(name));

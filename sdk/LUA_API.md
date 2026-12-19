@@ -42,7 +42,7 @@ Tanılama konsol komutları: `z_lua`, `z_lua_cl` (durum, bellek, çağrı sürel
 derlendiğine bakar; derlenmeyen varsa eskiler çalışmayı sürdürür. Sonra kayıt alıp yüklemekle aynı yolu
 izler: `game.save()`, Lua varlıklarının silinmesi, yeni bağlam, `game.load(veri)`; istemci betiği de yeniden
 açılır. Oyuncular, QC varlıkları ve `engine.persisted()` değişmez. Precache çalışmaz: yeni bir model veya
-ses için haritayı yeniden açın. Save kancası yoksa kurallar `game.map_start` ile baştan başlar.
+ses için haritayı yeniden açın. Save kancası yoksa harita `restart` ile baştan başlar.
 
 `z_startmap` (varsayılan `start`), menüdeki yeni oyunun ve haritasız açılan sunucunun ilk haritasıdır.
 `z_script <dosya>`, oyun klasöründeki metni satır satır, sabit kare süresi ve sabit rastgelelikle oynatır:
@@ -79,7 +79,7 @@ durumları dışında yanlış argüman türü veya motorun `invalid`, `denied`,
 | `engine.get(id) → tablo veya nil` | Her sahibin varlığını okuyabilir; geçersiz/silinmiş kimlikte `nil`. Aşağıdaki alanların anlık kopyasını döndürür. |
 | `engine.set(id, alanlar) → yok` | Sahiplik gerekir. Aşağıdaki yazılabilir alanları günceller, varlığı dünyaya yeniden bağlar. Tanınmayan alanları yok sayar. |
 | `engine.player_set(p, alanlar) → bool` | Canlı bir oyuncunun `health` (1–999), `armor` (0–999), `armor_type` (0–1, emilen hasar oranı), `origin`, `angles`, `velocity` alanlarını yazar; verilmeyen alan değişmez. Önce hepsi denetlenir: oyuncu değilse, ölüyse, sayı sınır dışında veya sonsuzsa hata. Yeni origin katı bir şeyin içindeyse `false` döner ve hiçbir alan yazılmaz. Zırh verilip türü 0 kalırsa 0.3 yapılır. Öldürmek için `engine.damage` kullanın. |
-| `engine.changelevel(harita) → bool` | Sıradaki haritaya geçer; geçiş sunucu karesinin dışında yapılır, çağrıdan sonra betik sürer. Ad yalnız harf, rakam, `_`, `-`, en çok 48 bayt; harita yoksa hata. Geçiş zaten istenmişse `false`. `game.map_end` içinde hata. |
+| `engine.changelevel(harita) → bool` | Sıradaki haritaya geçer; geçiş sunucu karesinin dışında yapılır, çağrıdan sonra betik sürer. Ad yalnız harf, rakam, `_`, `-`, en çok 48 bayt; harita yoksa hata. Geçiş zaten istenmişse veya bir kayıt yükleniyorsa `false`. `game.map_end` içinde hata. |
 | `engine.persisted() → düz veri veya nil` | Önceki bölümün `game.persist` dönüşünün yeni bir kopyası; bölümler arası taşınan veri yoksa `nil`. Bkz. [Bölümler arası veri](#bölümler-arası-veri). |
 | `engine.setmodel(id, ad) → yok` | Sahiplik ve önceden precache edilmiş model gerekir. Modeli ve model sınırlarından mins/maxs değerlerini ayarlar; ardından özel boyut için setsize çağrılabilir. |
 | `engine.setsize(id, mins, maxs) → yok` | Sahiplik gerekir; çarpışma kutusunu ayarlar. Her eksende mins ≤ maxs olmalı, NaN olamaz; aksi hata. |
@@ -131,7 +131,7 @@ saldırandan gövde merkezine yön hesaplanır. Soldier örneğinde gruplar 1 ka
 
 | İmza ve dönüş | Argümanlar, davranış ve sınırlar |
 |---|---|
-| `engine.precache_model(ad) → yok` | Yalnız harita yüklenirken: sınıf spawn'ı, precache ve yeni harita map_start aşamaları. Ad boş olamaz, ilk baytı boşluk/kontrol karakteri olamaz, `..` içeremez, 64 bayttan kısa olmalıdır. Ortak model tablosu 4096 yuva; doluluk hata. Aynı ad tekrar eklenmez. Model yüklenememesi motor hatası olabilir. |
+| `engine.precache_model(ad) → yok` | Yalnız harita yüklenirken: sınıf spawn'ı, precache ve yeni harita map_start aşamaları (zaten listede olan ad her zaman kabul edilir). Ad boş olamaz, ilk baytı boşluk/kontrol karakteri olamaz, `..` içeremez, 64 bayttan kısa olmalıdır. Ortak model tablosu 4096 yuva; doluluk hata. Aynı ad tekrar eklenmez. Model yüklenememesi motor hatası olabilir. |
 | `engine.precache_sound(ad) → yok` | Aynı yükleme ve yol kuralları; ses tablosu 2048 yuva. Yol `sound/` köküne göredir, ör. `misc/talk.wav`. |
 | `engine.sound(id, kanal=0, ad, ses=1, zayıflama=1) → yok` | Canlı varlık merkezinden, sahiplik gerekmeden ses. Kanal 0–7; 0 otomatik, 1–7 aynı varlık/kanalın sesini keser. Ad precache edilmiş olmalı; ses 0–1, zayıflama 0–4, aksi hata. Ad üçüncü argüman olduğu için varsayılan kanal kullanırken `nil` verilebilir. |
 | `engine.sound_at(konum, ad, ses=1, zayıflama=1) → yok` | Dünya noktasından ses; başka sesi kesmez. Konum sonlu sayılardan oluşmalı; precache, ses ve zayıflama koşulları sound ile aynı. |
@@ -233,7 +233,7 @@ dönüşler kullanılmaz; classes bir alt tablodur.
 | `game.classes[sınıf](id)` | Harita varlığı ayrıştırıldıktan sonra, QC spawn aramasından önce. Eşleşen işlev varsa varlık Lua'ya ait yapılır ve QC spawn atlanır; QC aynı sınıfı bilse de Lua önceliklidir. Precache/map_start öncesinde çalışır. |
 | `game.precache(harita_adı)` | QC harita doğuşları ve sınıf kancalarından sonra; yeni harita ve kayıt yükleme hazırlığında. Model/sesleri burada hazırlayın. |
 | `game.map_start(harita_adı)` | Yeni haritada precache ardından. Geçerli Lua kayıt verisi yüklenirken çağrılmaz; eksik/geçersiz .zls başlığında yükleme sonrası yedek başlangıç olarak çağrılır. |
-| `game.tick(zaman, dt)` | Her sunucu karesinde QC StartFrame ardından; iki argüman da saniye. |
+| `game.tick(zaman, dt)` | Her sunucu karesinde QC StartFrame ardından; iki argüman da saniye. Map_start veya load çalışmadan çağrılmaz. |
 | `game.player_join(p)` | QC'nin oyuncuyu sunucuya yerleştirme olayı tamamlanınca. |
 | `game.player_leave(p)` | Bağlantı kesme olayı QC'ye iletilmeden önce. |
 | `game.player_spawn(p)` | QC PutClientInServer çalıştıktan sonraki oyuncu komutunda; ilk giriş/yeniden doğuş için. Silah sahiplenme kapalı olsa da çağrılır. Normal kayıt yükleme bu doğuş olayı değildir. |

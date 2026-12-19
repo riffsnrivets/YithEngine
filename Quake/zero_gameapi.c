@@ -261,8 +261,6 @@ static zresult_t ZE_Precache (zctx_t *ctx, uint32_t kind, const char *name)
 	int max;
 	if (!ctx || !name || !name[0] || name[0] <= ' ' || strlen (name) >= MAX_QPATH || strstr (name, ".."))
 		return ZR_INVALID;
-	if (sv.state != ss_loading)
-		return ZR_DENIED;	/* same rule as QuakeC: only while the map loads */
 	if (kind == ZPRE_MODEL) { list = sv.model_precache; max = MAX_MODELS; }
 	else if (kind == ZPRE_SOUND) { list = sv.sound_precache; max = MAX_SOUNDS; }
 	else return ZR_INVALID;
@@ -270,6 +268,8 @@ static zresult_t ZE_Precache (zctx_t *ctx, uint32_t kind, const char *name)
 	{
 		if (!list[i])
 		{
+			if (sv.state != ss_loading)
+				return ZR_DENIED;	/* same rule as QuakeC: new ones only while the map loads */
 			list[i] = Hunk_Strdup (name, "zprecache");	/* lives as long as the map */
 			if (kind == ZPRE_MODEL)
 				sv.models[i] = Mod_ForName (list[i], true);

@@ -37,8 +37,11 @@ function M.precache()
   end
   engine.claim_weapons(true)
 end
-function M.reset() M.players, M.initial, M.carried = {}, {true, true}, {} end
-M.reset()
+M.initial, M.carried = {true, true}, {}
+function M.reset()
+  M.players, M.initial, M.carried = {}, {true, true}, {}
+  engine.claim_weapons(true) -- again: a loaded game has a new Lua context, and precache does not run in it
+end
 -- map_start: which slots a new player owns (the last one is in hand), default axe and pistol
 function M.start_with(slots)
   M.initial = {}
@@ -71,6 +74,10 @@ function M.join(p)
   publish(p, s)
 end
 function M.leave(p) M.players[p] = nil end
+function M.disconnect(p)
+  M.leave(p)
+  M.carried[engine.slot(p) or 0] = nil -- the next player in this slot is someone else
+end
 function M.has(p, slot)
   local s = M.players[p]
   return s ~= nil and s.owned[slot] == true
@@ -202,7 +209,6 @@ function M.save_state()
 end
 function M.load_state(data)
   M.reset()
-  engine.claim_weapons(true) -- a loaded game has a new Lua context, and precache does not run in it
   if not data then return end
   assert(data.version == 1 or data.version == 2, "unsupported weapons save version")
   for slot, v in pairs(data.slots or {}) do

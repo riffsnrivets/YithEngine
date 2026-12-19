@@ -203,6 +203,8 @@ static void ZT_Script_f (void)
 		if (*p != '\r')
 			*q++ = *p;
 	*q = 0;
+	if (!isDedicated)
+		Key_ClearStates ();	/* a key held now would never come up again */
 	zt_script = zt_line = text;
 	zt_wait = 0;
 	zt_ingame = false;

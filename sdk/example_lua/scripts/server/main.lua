@@ -101,7 +101,7 @@ function game.player_join(player)
 end
 
 function game.player_leave(player)
-  weapons.leave(player)
+  weapons.disconnect(player)
   score[player] = nil
 end
 
