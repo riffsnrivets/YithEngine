@@ -9,7 +9,7 @@ would flag them and miss a renamed id file.
   no id data):
       py -3 tools/idscan.py --make-list "C:\\Quake Zero\\id1" -o tools/idscan_hashes.txt
 
-  Scan (default: every file git tracks; exit code 1 on any hit):
+  Scan (default: every file git tracks or would add; exit code 1 on any hit):
       py -3 tools/idscan.py
       py -3 tools/idscan.py --list tools/idscan_hashes.txt path/to/release
 
@@ -357,7 +357,8 @@ def scan_file(path, label, known, hits):
 
 
 def tracked_files(root):
-    out = subprocess.run(["git", "ls-files", "-z"], cwd=root,
+    # new files too: the gate runs before the commit that adds them
+    out = subprocess.run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"], cwd=root,
                          capture_output=True, check=True).stdout
     return [os.path.normpath(os.path.join(root, p))
             for p in out.decode("utf-8").split("\0") if p]
@@ -377,7 +378,7 @@ def walk(paths):
 def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("paths", nargs="*", help="files or folders (default: git ls-files)")
+    ap.add_argument("paths", nargs="*", help="files or folders (default: the repository, without ignored files)")
     ap.add_argument("--list", default=os.path.join(here, "idscan_hashes.txt"))
     ap.add_argument("--make-list", metavar="ID1_DIR")
     ap.add_argument("-o", "--output", default=None)

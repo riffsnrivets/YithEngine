@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Zero Engine gate: one command that says whether a commit is green.
 
-    kapi                 build + behaviour traces + engine-free tests, then refresh ../zero.exe
-    kapi --motorsuz      engine-free tests only (what GitHub runs; needs no Quake data)
+    kapi                 build + behaviour traces + engine-free tests + id data scan, then refresh ../zero.exe
+    kapi --motorsuz      engine-free tests and id data scan only (what GitHub runs; needs no Quake data)
     kapi --temiz         same as kapi, after "make clean"
 
 Exit code 0 = green. Logs of the last run: .kapi/*.log
@@ -50,7 +50,7 @@ C_TESTS = [
      [TOOLS / 'weapons/lua_test_runner.c', *sorted((QUAKE / 'lua54').glob('l*.c'))],
      [([str(TOOLS / 'weapons' / t)], ROOT / 'sdk/example_lua') for t in ('test_weapons.lua', 'test_pickups.lua')]),
 ]
-PY_TESTS = [TOOLS / p for p in ('cook/test_zcook.py', 'cook/test_zcook_iqm.py', 'cook/test_zcook_tex.py',
+PY_TESTS = [TOOLS / p for p in ('test_idscan.py', 'cook/test_zcook.py', 'cook/test_zcook_iqm.py', 'cook/test_zcook_tex.py',
                                 'zero_pipeline/test_zmdl_build.py', 'test_zmdl_lod.py')]
 
 # map, input script, baseline, files copied from qzero
@@ -102,6 +102,10 @@ def c_test(name, flags, sources, runs):
 
 def py_test(path):
     return summary(run(path.stem, [sys.executable, '-B', path], cwd=path.parent, env={'PYTHONIOENCODING': 'utf-8'}))
+
+
+def idscan():
+    return summary(run('idscan', [sys.executable, '-B', TOOLS / 'idscan.py'], env={'PYTHONIOENCODING': 'utf-8'}))
 
 
 def build(clean):
@@ -188,6 +192,7 @@ def main():
     with ThreadPoolExecutor(TEST_WORKERS) as tests:
         jobs = [tests.submit(step, c[0], c_test, *c) for c in C_TESTS]
         jobs += [tests.submit(step, p.stem, py_test, p) for p in PY_TESTS]
+        jobs.append(tests.submit(step, 'idscan', idscan))
         ok = args.motorsuz or engine_steps(args.temiz)
         ok = all([j.result() for j in jobs]) and ok
 
