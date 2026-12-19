@@ -34,7 +34,7 @@ function game.draw(w, h, time)
     engine.fill(0, 0, w, h, 0, 0.85)
     engine.fill(w // 2 - 80, h // 2 - 34, 160, 1, 254, 1)
     centered(w, h // 2 - 24, "THE END", true)
-    centered(w, h // 2 - 6, "You made it through both rooms.")
+    centered(w, h // 2 - 6, "You made it through both levels.")
     centered(w, h // 2 + 14, "FIRE: play again   ESC: menu")
     engine.fill(w // 2 - 80, h // 2 + 30, 160, 1, 254, 1)
     return

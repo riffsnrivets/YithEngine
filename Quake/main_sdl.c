@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 #if defined(SDL_FRAMEWORK) || defined(NO_SDL_CONFIG)
 #if defined(USE_SDL2)
 #include <SDL2/SDL.h>
@@ -196,8 +197,8 @@ int main(int argc, char *argv[])
 	else
 	while (1)
 	{
-		/* If we have no input focus at all, sleep a bit */
-		if (!VID_HasMouseOrInputFocus() || cl.paused)
+		/* If we have no input focus at all, sleep a bit (Zero: not while z_script plays a test) */
+		if ((!VID_HasMouseOrInputFocus() && !Zero_ScriptOwnsKeys ()) || cl.paused)
 		{
 			SDL_Delay(16);
 		}

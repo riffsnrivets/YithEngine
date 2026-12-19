@@ -1,5 +1,7 @@
-// The eight points, first run: menu, new game, death, axe, pistol, medkit, level 2, save, quit.
-// z_script format (Quake/zero_svtrace.c); oda1 is played along the line y = 0.
+// The eight points, first run: menu, new game, death, axe, pistol, medkit, rest of level 1, level 2, save, quit.
+// z_script format (Quake/zero_svtrace.c); the first room of oda1 is played along the line y = 0.
+// the frame time is fixed, so a high frame rate only makes the run shorter
+host_maxfps 1000
 cl_alwaysrun 0
 cl_forwardspeed 400
 wait 20
@@ -43,9 +45,12 @@ wait 12
 -forward
 wait 20
 echo ADIM can
-+forward
+// the rest of the level: bot.lua (server), up to the exit, then into it
+impulse 200
+wait 2600
+echo ADIM yol1
+impulse 201
 ingame oda2
--forward
 wait 60
 echo ADIM oda2
 save s0

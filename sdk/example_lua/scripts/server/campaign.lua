@@ -1,9 +1,10 @@
 -- The example's small game: maps that hold a "lua_exit" play as levels one after the other.
 --   * a new game starts with the axe only; the pistol lies in the first level
---   * lua_exit opens when no soldier is left; "target" names the next map, without it the game ends
+--   * lua_exit opens when no enemy is left; "target" names the next map, without it the game ends
 --   * weapons and ammo go along through game.persist / engine.persisted
 -- Maps without a lua_exit (zero_test1) keep the token rules of main.lua.
 local soldier = require("soldier")
+local robot = require("robot")
 local weapons = require("weapons")
 
 local M = {}
@@ -19,17 +20,21 @@ local function publish()
   engine.net_set(0, "the_end", ended and 1 or 0)
 end
 
+-- soldiers and robots still standing, also those behind closed doors
+function M.enemies() return soldier.alive() + robot.alive() end
+
 local function goal()
-  engine.net_set(0, "goal", soldier.alive() > 0 and "KILL THE SOLDIER" or "GO TO THE EXIT")
+  local n = M.enemies()
+  engine.net_set(0, "goal", n > 0 and ("ENEMIES LEFT: %d"):format(n) or "GO TO THE EXIT")
 end
 
 local function leave(self, player)
   local exit, e = exits[self], engine.get(player)
   if ended or not exit or not engine.slot(player) or not e or e.health <= 0 then return end
-  if soldier.alive() > 0 then
+  if M.enemies() > 0 then
     if engine.time() - told_at > 2 then
       told_at = engine.time()
-      engine.centerprint(player, "The exit is locked.\n\nKill the soldier first.")
+      engine.centerprint(player, ("The exit is locked.\n\nEnemies left: %d"):format(M.enemies()))
     end
   elseif exit.next ~= "" then
     engine.changelevel(exit.next)

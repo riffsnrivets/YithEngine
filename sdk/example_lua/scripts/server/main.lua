@@ -1,10 +1,15 @@
--- Zero Engine SDK: server rules (tokens + skeletal Soldier AI).
+-- Zero Engine SDK: server rules. This file only connects the modules next to it:
+--   campaign.lua  levels, locked exit, end screen        weapons.lua  axe and pistol (weapons_*.lua)
+--   soldier.lua   first enemy                            pickups.lua  weapons, ammo and medkits on the floor
+--   robot.lua     second enemy                           coins.lua    tokens, for maps without a lua_exit
+-- On maps without a lua_exit:
 -- Spinning tokens are placed around the player start; picking one up gives a
 -- point. In addition, 2-4 skeletal soldiers (models/soldier.iqm) are placed on
 -- valid floor spots far from info_player_start and out of initial player sight.
 
 local coins   = require("coins")
 local soldier = require("soldier")
+local robot   = require("robot")
 
 local weapons = require("weapons")
 local pickups = require("pickups")
@@ -13,6 +18,7 @@ local game = { classes = {} }
 -- Set legacy=false before map parsing to leave stock QC weapon/ammo classes alone.
 pickups.install(game.classes, {legacy=true, custom_models=false})
 campaign.install(game.classes)
+robot.install(game.classes)
 local score = {}          -- player id -> points
 local total = 0
 local tokens = {}         -- live token id -> {x, y, z}
@@ -44,6 +50,7 @@ function game.precache(mapname)
   engine.precache_sound("weapons/pkup.wav")
   engine.precache_sound("misc/talk.wav")
   soldier.precache()
+  robot.precache()
 end
 
 function game.map_start(mapname)
@@ -53,8 +60,9 @@ function game.map_start(mapname)
   local from_map = placed
   placed = {}
   for _, id in ipairs(from_map) do soldier.make(id) end
+  robot.map_start()
   if campaign.map_start(mapname) then
-    print(("lua: campaign level %s, %d soldiers"):format(mapname, #from_map))
+    print(("lua: campaign level %s, %d enemies"):format(mapname, campaign.enemies()))
     return
   end
   local start = engine.find("info_player_start")
@@ -120,6 +128,7 @@ function game.save()
     left     = left,
     slots    = slots,
     soldiers = soldier.save_state(),
+    robots   = robot.save_state(),
     campaign = campaign.save_state(),
     weapons = weapons.save_state(),
     pickups = pickups.save_state()
@@ -135,6 +144,7 @@ function game.load(data)
     if p then score[p] = n; show(p) end
   end
   soldier.load_state(data.soldiers)
+  robot.load_state(data.robots)
   weapons.load_state(data.weapons)
   pickups.load_state(data.pickups)
   campaign.load_state(data.campaign)

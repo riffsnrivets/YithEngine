@@ -69,7 +69,7 @@ TRACES = [
     ('zero_test1', 'trace_zero_test1.cfg', 'baseline_zero_test1.txt', 'ozgur'),
 ]
 # what sdk/example_lua needs next to itself
-SOLDIER = [TOOLS / 'iqm/soldier' / f for f in ('soldier.iqm', 'soldier.png', 'soldier.zsk')]
+ENEMIES = [TOOLS / 'iqm' / d / (n + e) for d, n in (('soldier', 'soldier'), ('', 'robot')) for e in ('.iqm', '.png', '.zsk')]
 SOLDIERS_ON_MAP = 8
 
 
@@ -137,7 +137,7 @@ def prepare_games():
     wanted = [(BASEDIR / 'id1' / p, quake / 'id1' / p) for p in ('PAK0.PAK', 'PAK1.PAK')]
     wanted += [(LIBREQUAKE / 'id1' / p, free / 'id1' / p) for p in ('pak0.pak', 'pak1.pak')]
     wanted += [(BASEDIR / 'qzero' / f, quake / 'iz_e1m2' / f) for f in ('maps/e1m2.bsp', 'maps/e1m2.lit')]
-    wanted += [(f, game / 'models' / f.name) for f in SOLDIER]
+    wanted += [(f, game / 'models' / f.name) for f in ENEMIES]
     wanted += [(TOOLS / 'trace' / cfg, WORK / data / ('iz_' + level) / 'iz.cfg') for level, cfg, _, data in TRACES]
     shutil.copytree(ROOT / 'sdk/example_lua', game)
     for source, target in wanted:
@@ -205,11 +205,12 @@ def eight_points():
     base, game = WORK / 'ozgur', 'oyun'
     scripts = base / game / 'scripts'
     shutil.copytree(ROOT / 'sdk/example_lua', base / game)
-    for f in SOLDIER:
+    for f in ENEMIES:
         shutil.copyfile(f, base / game / 'models' / f.name)
     for side, name in (('server', 'oyun'), ('client', 'hud')):     # the real scripts, wrapped to print their state
         (scripts / side / 'main.lua').rename(scripts / side / (name + '.lua'))
         shutil.copyfile(TOOLS / 'oyun' / (side + '_main.lua'), scripts / side / 'main.lua')
+    shutil.copyfile(TOOLS / 'oyun/bot.lua', scripts / 'server/bot.lua')
     part = {}       # "ADIM x" closes part x
     for n in (1, 2):
         log, script = base / 'qconsole.log', 'kosu%d.txt' % n
@@ -237,19 +238,24 @@ def eight_points():
     def has(name, text):
         return any(text in s for s in part.get(name, []))
 
+    def same(a, b):     # all but the number of enemies
+        return {**a, 'dusman': 0} == {**b, 'dusman': 0}
+
     health = int(states('can')[-1].get('can', 0))
+    first = int(states('yeni_oyun')[-1].get('dusman', 0))       # enemies in level 1
     saved, loaded = states('oda2')[-1], states('yuklendi')
     points = [
-        ('menüden yeni oyun', has('yeni_oyun', 'OLAY harita oda1') and ends('yeni_oyun', can='100', sahip='1', asker='1')),
-        ('1. silah düşmanı öldürür', states('balta')[0].get('asker') == '1' and ends('balta', silah='1', asker='0')),
+        ('menüden yeni oyun', has('yeni_oyun', 'OLAY harita oda1') and first > 1 and ends('yeni_oyun', can='100', sahip='1')),
+        ('1. silah düşmanı öldürür', ends('balta', silah='1', dusman=str(first - 1))),
         ('2. silah yerden alınır, geçilir', ends('yerden', silah='1', sahip='1+2') and ends('tabanca', silah='2')),
         ('can toplanır, HUD gösterir', int(states('tabanca')[-1].get('can', 0)) < health and has('can', 'HEALTH %d |' % health)),
         ('ölünce yeniden başlama', int(states('oldu')[-1].get('can', 1)) <= 0 and has('yeniden', 'OLAY harita oda1')
-         and ends('yeniden', can='100', sahip='1', asker='1')),
-        ('2. bölüm, envanter korunur', has('oda2', 'OLAY harita oda2') and {**states('oda2')[0], 'asker': '0'} == states('can')[-1]),
+         and ends('yeniden', can='100', sahip='1', dusman=str(first))),
+        ('1. bölüm biter, 2. bölümde envanter korunur', has('yol1', 'OLAY yol bitti') and ends('yol1', dusman='0')
+         and has('oda2', 'OLAY harita oda2') and same(states('oda2')[0], states('yol1')[-1])),
         ('kaydet, çık, yükle: aynı durum', saved != {} and loaded[0] == saved and states('tazelendi')[0] == loaded[-1]
-         and ends('ates', silah='2', asker='0')),
-        ('bitiş ekranı', has('son', 'THE END') and has('bastan', 'OLAY harita oda1') and ends('bastan', can='100', sahip='1')),
+         and int(saved['dusman']) > 1),
+        ('2. bölüm biter, bitiş ekranı', has('yol2', 'OLAY yol bitti') and ends('yol2', dusman='0') and has('son', 'THE END') and has('bastan', 'OLAY harita oda1') and ends('bastan', can='100', sahip='1')),
     ]
     bad = ['%d. %s' % (i, text) for i, (text, ok) in enumerate(points, 1) if not ok]
     if bad:

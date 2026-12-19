@@ -196,15 +196,28 @@
 @PointClass base(Ammo) = ammo_pistol : "Pistol ammo; requires example_lua pickups"
 [
 ]
+@PointClass base(Ammo) = ammo_pistol_big : "Pistol ammo, 36 rounds; requires example_lua pickups"
+[
+]
 @PointClass base(Pickup) color(80 240 80) = item_medkit : "Medkit, 25 health; requires example_lua pickups"
 [
 ]
-@PointClass base(Common) size(-24 -48 0, 24 48 96) color(80 240 240) = lua_exit : "Level exit, opens when no soldier is left; requires example_lua. A map with one plays as a campaign level"
+@PointClass base(Common) size(-24 -48 0, 24 48 96) color(80 240 240) = lua_exit : "Level exit, opens when no enemy is left; requires example_lua. A map with one plays as a campaign level"
 [
     target(string) : "Next map; empty ends the game"
 ]
 @PointClass base(Common) size(-16 -16 -24, 16 16 32) color(240 80 80) = monster_soldier_lua : "Lua soldier; requires example_lua server scripts; health is set by Lua"
 [
+]
+
+@PointClass base(Common) size(-14 -14 -24, 14 14 34) color(240 80 80) = monster_robot_lua : "Lua robot, slow and tough; requires example_lua server scripts; health is set by Lua"
+[
+]
+
+@PointClass base(Common) size(-8 -8 -8, 8 8 8) color(240 160 80) = trigger_counter : "Fires its target after being activated count times; needs no brush"
+[
+    count(integer) : "Activations needed" : 2
+    spawnflags(flags) = [ 1 : "No message to the player" : 0 ]
 ]
 
 @PointClass base(Common) size(-8 -8 -8, 8 8 8) color(120 200 220) = ambient_comp_hum : "Ambient computer hum"

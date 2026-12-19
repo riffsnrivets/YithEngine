@@ -1,9 +1,9 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (M2a-7: oda aydınlatması eski hâline döndü, namlu ışığı odanın içine ulaşıyor).
+Güncelleme: 19 Aralık 2026 (M2b-1: iki bölüm büyüdü, ikinci düşman robot).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
-- **Son yeşil commit:** `96a0488` (`kapi` yeşil)
+- **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
 - **Exe:** adı artık hep `zero.exe`. `kapi` yeşilse `zero_engine\zero.exe` yenilenir; bütün `.bat` kısayolları onu açar.
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
   Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
@@ -18,7 +18,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Belge denetimleri: `tools/api_check.py` (`sdk/LUA_API.md` motorla aynı mı), `tools/maps/fgd_check.py` (TrenchBroom ayarı
   haritalarımızdaki bütün sınıfları tanıyor mu). Lua'ya işlev ya da haritaya sınıf ekleyen, belgeyi de günceller.
 - Sekiz madde (`tools/oyun`): örnek oyun iki ayrı çalıştırmada menüden bitişe oynanır; yeni oyun, balta, yerden tabanca, can, ölüm,
-  2. bölüm, kaydet/yükle, bitiş ekranı. Harita, asker veya silah değişirse `kosu1.txt` / `kosu2.txt` süreleri de değişebilir.
+  iki bölümün bütünü, kaydet/yükle, bitiş ekranı. Menü ve ilk oda gerçek tuşlarla, geri kalanı `bot.lua` ile. Harita, düşman veya silah
+  değişirse `kosu1.txt` / `kosu2.txt` süreleri ve `bot.lua` içindeki yol da değişebilir.
 - Duman testi (motor penceresiz, `-dedicated`): `oda1`, `oda2`, `zero_test1` (8 asker) ve LibreQuake'in 41 haritasının hepsi açılıyor mu.
 - `zero_test1` izi ve duman testi id verisi kullanmaz (LibreQuake + `sdk/example_lua`). Ayrıntı: `tools/trace/README.md`.
 - İzler geçici klasörde koşar; `qzero` içinde hiçbir şey gizlenmez. `id1`, `qzero\maps\e1m2` ve LibreQuake gerekir.
@@ -32,6 +33,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Göz testi: `zero_engine\play_oda.bat` (LibreQuake ile; oyun klasörünü `full\oda` içine kurar).
 - Haritalar: `tools/maps/oda` (`gen_oda.py` yazar, `build_map.cmd` derler). Kurallar: `sdk/example_lua/scripts/server/campaign.lua`;
   içinde `lua_exit` olan her harita bölüm sayılır.
+- Bölümler (M2b-1): `oda1` 9 düşman, bir düğme; `oda2` 14 düşman, iki kanatta iki düğme, arena. Üreteç odaları hava kutusu olarak alır,
+  duvarları kendi örer. Robot (`robot.lua`, `monster_robot_lua`): yavaş, 120 can, ışığı yanınca tek ağır atış; yana kaçılır.
 - Aydınlatma (M2a-7): odalar M2a-5'teki hâlinde (Emre'nin kararı). Işık haritası motorda 16 birime sabit; daha ince harita yeni bir motor
   özelliği ister. Namlu ışığının sayıları `Quake/r_skel.c` (`Zero_SkelFlushEvents`) içinde: çok geniş yarıçap, kısık renk, sönerek biter.
   Kenar kesmesi `EF_MUZZLEFLASH` ışığından da kalktı (bütün haritaları etkiler, yalnız görüntü). Önce/sonra: `zero_engine\goz_testi\m2a7`.
