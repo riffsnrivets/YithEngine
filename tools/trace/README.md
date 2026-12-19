@@ -1,7 +1,7 @@
 # Behaviour traces (SDK steps 1-2)
 
-`kapi` (repository root, see `tools/kapi.py`) records both traces in a throw-away game folder and
-compares them with the `baseline_*_linux.txt` files. By hand:
+`kapi` (repository root, see `tools/kapi.py`) records the traces in throw-away game folders and compares
+them with `baseline_e1m1_combat_linux.txt`, `baseline_e1m2_linux.txt` and `baseline_zero_test1.txt`. By hand:
 
 Record (Linux test harness, game dir qzero):
 
@@ -18,6 +18,19 @@ waits until the player has spawned (connection time no longer leaks in).
 0.4.7: the GameAPI 1.0 / QuakeC adapter build matches a build without the
 adapter frame for frame on both scenarios (e1m1 combat: 1422 frames, incl.
 rocket fire, player death and respawn).
+
+## Our own map (zero_test1)
+
+`trace_zero_test1.cfg` uses no id data: LibreQuake 0.09 as `id1`, `sdk/example_lua` as the game (Lua soldiers,
+weapons, tokens) plus the soldier and weapon models. 2000 frames: token, pistol fight in the gallery, axe,
+player death, respawn, door, lift, armour, way back. Things to know before changing it:
+
+- `coop 1`: in single player the respawn is a `restart` command, which would wait behind the rest of the
+  script and never run. With coop the player respawns in place.
+- Walking speeds are set in the script: the defaults of id's and LibreQuake's `default.cfg` differ.
+- A change in `sdk/example_lua` or in the map changes this trace too. If the change is intended, run `kapi`,
+  check the rest is green, and copy `.kapi/ozgur/iz_zero_test1/traces/baseline_zero_test1.txt` over the old one
+  in the same commit.
 
 ## 32-bit Windows baselines
 

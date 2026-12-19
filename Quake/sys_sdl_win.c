@@ -50,6 +50,7 @@ qboolean	Win95, Win95old, WinNT, WinVista;
 cvar_t		sys_throttle = {"sys_throttle", "0.02", CVAR_ARCHIVE};
 
 static HANDLE		hinput, houtput;
+static qboolean		hinput_is_console;
 
 #define	MAX_HANDLES		32	/* johnfitz -- was 10 */
 static FILE		*sys_handles[MAX_HANDLES];
@@ -270,6 +271,8 @@ void Sys_Init (void)
 
 	if (isDedicated)
 	{
+		DWORD	mode;
+
 		if (!AllocConsole ())
 		{
 			isDedicated = false;	/* so that we have a graphical error dialog */
@@ -278,6 +281,9 @@ void Sys_Init (void)
 
 		hinput = GetStdHandle (STD_INPUT_HANDLE);
 		houtput = GetStdHandle (STD_OUTPUT_HANDLE);
+		/* Zero: started by a script with stdin redirected: nothing to type on
+		   (same as stdinIsATTY in sys_sdl_unix.c) */
+		hinput_is_console = GetConsoleMode (hinput, &mode) != 0;
 	}
 }
 
@@ -382,6 +388,9 @@ const char *Sys_ConsoleInput (void)
 	INPUT_RECORD	recs[1024];
 	int		ch;
 	DWORD		dummy, numread, numevents;
+
+	if (!hinput_is_console)
+		return NULL;
 
 	for ( ;; )
 	{
