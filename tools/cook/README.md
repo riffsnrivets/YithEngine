@@ -38,3 +38,32 @@ Exit code 1 if any file failed, 2 for a bad command line.
   TGA (RGB/24 when fully opaque), all of which `Quake/image.c` loads.
 
 Tests: `python3 test_zcook_tex.py`
+
+# zcook.py: cook a whole game folder for a rung
+
+    python3 zcook.py --game-dir DIR --rung R   [--dry-run] [--force] [--no-timestamp]
+    python3 zcook.py --game-dir DIR --all      (rungs 3, 2, 1, 0 in that order)
+
+Walks `DIR/models`, `DIR/textures`, `DIR/progs` (and `DIR/sound`, listed only). Over the
+limit: `.iqm` (+ `.zsk`) via `zcook_iqm.cook`, `.png`/`.tga` via `zcook_tex.cook`, output in
+`DIR/rungR/<same path>`. Limits come from the two cookers' tables: models = tris, bones,
+weights and the frame step (on a rung with step > 1 an animated model fits only when cooked
+with it); textures = longest side. `.mdl` (header counts), `.spr`, `.pcx`, `.wav` are measured,
+"not cooked (no cooker yet)". Folders `rungN`, `yedek*`, `backup*` and links are never sources.
+No file when the source fits, or when the engine's next file (rung R+1..3) is a fresh zcook
+output made with exactly rung R's cooker options. Every asset is checked on the file the
+engine really serves (rungR, rungR+1 .. rung3, plain).
+
+Ownership: `DIR/rungR/.zcook.json` lists every file zcook wrote (source, size, SHA-256, cooker,
+options, output SHA-256), names compared case-insensitively. An output is first recorded as
+pending, then replaced, then finalised, so a killed run is redone, never orphaned. A file
+not in the manifest is foreign: never touched, only reported; a hand-edited one needs
+`--force`. Writes never go through a link/junction or leave `DIR/rungR`; a failed write marks
+the asset FAILED and rolls back its .iqm/.zsk pair. `*.zcook-tmp` is reserved for zcook.
+An untrusted manifest (bad JSON, types, paths) stops the run with exit 2.
+
+Report: `zcook_report.txt` / `.json` per rung, byte-identical for the same inputs
+(`--no-timestamp` drops `generated`). `--dry-run` writes nothing. Exit 0 = everything
+cookable fits, 1 = something is over budget or failed (the run goes on), 2 = usage error.
+
+Tests: `python3 test_zcook.py`
