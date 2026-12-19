@@ -21,6 +21,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 #include "bgmusic.h"
 
 void (*vid_menucmdfn)(void); //johnfitz
@@ -400,7 +401,7 @@ void M_SinglePlayer_Key (int key)
 			Cbuf_AddText ("maxplayers 1\n");
 			Cbuf_AddText ("deathmatch 0\n"); //johnfitz
 			Cbuf_AddText ("coop 0\n"); //johnfitz
-			Cbuf_AddText ("map start\n");
+			Cbuf_AddText (va ("map \"%s\"\n", z_startmap.string));	// Zero: the game's first map
 			break;
 
 		case 1:

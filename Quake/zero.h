@@ -7,6 +7,7 @@
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality, z_content;
+extern cvar_t z_startmap;	/* zero_gameapi.c: map of "new game" and of a dedicated server without +map */
 extern cvar_t z_lod, z_lod1_px, z_lod2_px, z_lod_cheap_px, z_lod_debug;
 extern cvar_t z_lod_hyst;
 float Zero_LODThresholdScale (void);

@@ -1338,6 +1338,7 @@ void Zero_SkelClearCache (void)
 	ZS_VCacheClear ();
 	memset (zs_lodcache, 0, sizeof (zs_lodcache));
 	memset (zs_share_table, 0, sizeof (zs_share_table));
+	zs_evq_n = 0;	/* queued events point into cl_entities and the model: both end with the map */
 	zs_cache_worldmodel = cl.worldmodel;
 	zs_cache_mapserial = host_mapserial;
 	zs_cache_entities = cl_entities;

@@ -572,6 +572,8 @@ zresult_t Zero_CheckEngineTable (const zapirequest_t *req, const zengineapi_t *e
 	return ZR_OK;
 }
 
+cvar_t	z_startmap = {"z_startmap", "start", CVAR_NONE};
+
 static qboolean zg_map_running;
 
 /* host_cmd.c, after a savegame's entities are in place: ids handed out before
@@ -732,6 +734,7 @@ void Zero_GameAPI_Init (void)
 	zg_active.Init (zg_sv_ctx);
 	zg_session_seed = (uint32_t) (Sys_DoubleTime () * 1000.0) ^ (uint32_t) time (NULL);
 
+	Cvar_RegisterVariable (&z_startmap);
 	Cmd_AddCommand ("z_gameapi", ZG_Info_f);
 	Cmd_AddCommand ("z_gameapi_selftest", ZG_SelfTest_f);
 }

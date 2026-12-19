@@ -10,9 +10,9 @@ Exit code 0 = green. Logs of the last run: .kapi/*.log
 
 The engine runs in throw-away game folders (.kapi/oyun with id data, .kapi/ozgur with LibreQuake),
 never in qzero: nothing of the user's is renamed or hidden. Data is read from ZERO_BASEDIR (default:
-two folders above the repository): id1/PAK0.PAK + PAK1.PAK, qzero/maps/e1m2.bsp + .lit (the e1m2
-baseline was recorded on that map) and the weapon models in qzero/models; LibreQuake 0.09 from
-ZERO_LIBREQUAKE (default: ZERO_BASEDIR/librequake/v0.09-beta/full).
+two folders above the repository): id1/PAK0.PAK + PAK1.PAK and qzero/maps/e1m2.bsp + .lit (the e1m2
+baseline was recorded on that map); LibreQuake 0.09 from ZERO_LIBREQUAKE (default:
+ZERO_BASEDIR/librequake/v0.09-beta/full).
 The engine allows one running copy with a window, so the traces run one after the other; the smoke
 test (dedicated server, no window) and the engine-free tests run beside them.
 """
@@ -68,9 +68,8 @@ TRACES = [
     ('e1m2', 'trace_e1m2.cfg', 'baseline_e1m2_linux.txt', 'oyun'),
     ('zero_test1', 'trace_zero_test1.cfg', 'baseline_zero_test1.txt', 'ozgur'),
 ]
-# what zero_test1 needs next to sdk/example_lua: the soldier is in the repository, the weapons only in qzero
+# what sdk/example_lua needs next to itself
 SOLDIER = [TOOLS / 'iqm/soldier' / f for f in ('soldier.iqm', 'soldier.png', 'soldier.zsk')]
-WEAPONS = [BASEDIR / 'qzero/models' / (m + x) for m in ('v_axe', 'v_pistol') for x in ('.iqm', '.png', '.zsk')]
 SOLDIERS_ON_MAP = 8
 
 
@@ -138,7 +137,7 @@ def prepare_games():
     wanted = [(BASEDIR / 'id1' / p, quake / 'id1' / p) for p in ('PAK0.PAK', 'PAK1.PAK')]
     wanted += [(LIBREQUAKE / 'id1' / p, free / 'id1' / p) for p in ('pak0.pak', 'pak1.pak')]
     wanted += [(BASEDIR / 'qzero' / f, quake / 'iz_e1m2' / f) for f in ('maps/e1m2.bsp', 'maps/e1m2.lit')]
-    wanted += [(f, game / 'models' / f.name) for f in SOLDIER + WEAPONS]
+    wanted += [(f, game / 'models' / f.name) for f in SOLDIER]
     wanted += [(TOOLS / 'trace' / cfg, WORK / data / ('iz_' + level) / 'iz.cfg') for level, cfg, _, data in TRACES]
     shutil.copytree(ROOT / 'sdk/example_lua', game)
     for source, target in wanted:

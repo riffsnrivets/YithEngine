@@ -946,7 +946,7 @@ void Host_Init (void)
 		Cbuf_AddText ("stuffcmds");
 		Cbuf_Execute ();
 		if (!sv.active)
-			Cbuf_AddText ("map start\n");
+			Cbuf_AddText (va ("map \"%s\"\n", z_startmap.string));	// Zero: the game's first map
 	}
 }
 
