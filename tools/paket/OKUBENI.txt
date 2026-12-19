@@ -1,0 +1,18 @@
+ÖRNEK OYUN
+
+Zip'i boş bir klasöre açın, zero.exe dosyasına çift tıklayın. Quake gerekmez, kurulum yoktur.
+Menüden SOLO > NEW GAME ile başlar; iki bölüm, yaklaşık on dakika.
+
+  W A S D     yürü              1 / 2       balta / tabanca (tabanca yerden alınır)
+  Fare        bak               Sol tuş     ateş
+  Boşluk      zıpla             F6 / F9     hızlı kayıt / hızlı yükleme
+  Esc         menü              Alt+Enter   tam ekran / pencere
+
+Bütün düşmanlar ölünce çıkış açılır. Ayarlar ve kayıtlar bu klasörde durur; silmek için klasörü silin.
+
+Klasörler
+  zbase       taban veri (LibreQuake'in bu oyuna gereken bölümü)
+  qzero       örnek oyun: haritalar, modeller, sesler, Lua betikleri. Değiştirmeye qzero\README.md ile başlayın.
+
+Windows 10 veya 11, 64 bit. Lisanslar: LICENSE, THIRD_PARTY.md, zbase\docs.
+Kaynak kod: https://github.com/riffsnrivets/ZeroEngine

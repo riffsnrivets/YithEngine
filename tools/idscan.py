@@ -16,18 +16,24 @@ would flag them and miss a renamed id file.
 What is hashed: every file inside the id paks; every lump of gfx.wad; the
 pixels of every texture embedded in an id map (name-independent, so a
 renamed texture is still found). What is scanned: plain files, .pak
-entries, WAD2 lumps and textures embedded in .bsp files, recursively.
+entries, .zip entries, WAD2 lumps and textures embedded in .bsp files,
+recursively. A scan also uses idscan_turetilmis.txt: files made from id data
+by us (simplified models), which must not be released either.
 """
 import argparse
 import hashlib
+import io
 import os
 import struct
 import subprocess
 import sys
+import zipfile
 
+LISTS = ("idscan_hashes.txt", "idscan_turetilmis.txt")
 KINDS = ("file", "lump", "tex")
 CHUNK_SIZE = 1024 * 1024
 MAX_DEPTH = 16
+ZIP_MAGIC = b"PK\x03\x04"
 BSP_MAGICS = (b"\x1d\x00\x00\x00", b"BSP2", b"2PSB")
 
 
@@ -69,6 +75,16 @@ def pak_entries(data):
         pos, ln = struct.unpack("<ii", e[56:64])
         if 0 <= pos and 0 <= ln and pos + ln <= len(data):
             yield name, data[pos:pos + ln]
+
+
+def zip_entries(data):
+    """Yield (name, bytes) for a zip; a damaged or locked one raises, it must not pass as clean."""
+    if data[:4] != ZIP_MAGIC:
+        return
+    with zipfile.ZipFile(io.BytesIO(data)) as z:
+        for info in z.infolist():
+            if not info.is_dir():
+                yield info.filename, z.read(info)
 
 
 def wad_lumps(data):
@@ -314,8 +330,9 @@ def scan_bytes(data, label, known, hits, _depth=0):
     if k in known:
         hits.append((label, known[k]))
         return
-    for name, sub in pak_entries(data):
-        scan_bytes(sub, label + ":" + name, known, hits, _depth + 1)
+    for entries in (pak_entries, zip_entries):
+        for name, sub in entries(data):
+            scan_bytes(sub, label + ":" + name, known, hits, _depth + 1)
     for name, sub in wad_lumps(data):
         k = ("lump", sha(sub))
         if k in known:
@@ -337,6 +354,9 @@ def _scan_range(fh, base, length, label, known, hits, _depth=0):
     if magic == b"PACK":
         for name, sub_pos, sub_len in _iter_pak_ranges(fh, base, length):
             _scan_range(fh, sub_pos, sub_len, label + ":" + name, known, hits, _depth + 1)
+    elif magic == ZIP_MAGIC:
+        for name, sub in zip_entries(_read_exact(fh, base, length)):
+            scan_bytes(sub, label + ":" + name, known, hits, _depth + 1)
     elif magic == b"WAD2":
         for name, sub_pos, sub_len in _iter_wad_ranges(fh, base, length):
             lh, _ = _sha_range(fh, sub_pos, sub_len)
@@ -379,7 +399,7 @@ def main(argv=None):
     here = os.path.dirname(os.path.abspath(__file__))
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("paths", nargs="*", help="files or folders (default: the repository, without ignored files)")
-    ap.add_argument("--list", default=os.path.join(here, "idscan_hashes.txt"))
+    ap.add_argument("--list", default=os.path.join(here, LISTS[0]))
     ap.add_argument("--make-list", metavar="ID1_DIR")
     ap.add_argument("-o", "--output", default=None)
     a = ap.parse_args(argv)
@@ -390,9 +410,10 @@ def main(argv=None):
     if not os.path.exists(a.list):
         _safe_print("idscan: no hash list at %s; build it once with --make-list" % a.list)
         return 2
-    known = load_list(a.list)
+    derived = os.path.join(here, LISTS[1])
+    known = {**load_list(derived), **load_list(a.list)}
     files = list(walk(a.paths)) if a.paths else tracked_files(os.path.dirname(here))
-    me = {_norm_path(a.list)}
+    me = {_norm_path(a.list), _norm_path(derived)}
     hits = []
     for f in files:
         if _norm_path(f) in me or not os.path.isfile(f):

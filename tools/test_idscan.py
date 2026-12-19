@@ -4,6 +4,7 @@ import os
 import struct
 import sys
 import tempfile
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import idscan  # noqa: E402
@@ -137,6 +138,14 @@ def main():
         hits = []
         idscan.scan_file(os.path.join(d3, "game.pak"), "game.pak", known, hits)
         check(len(hits) == 2, "streaming scan_file finds lump and texture inside pak")
+
+        zipped = os.path.join(tmp, "release.zip")
+        with zipfile.ZipFile(zipped, "w", zipfile.ZIP_DEFLATED) as z:
+            z.write(os.path.join(d3, "game.pak"), "base/pak0.pak")
+            z.writestr("docs/renamed.txt", bytes(range(256)) * 3)
+        hits = []
+        idscan.scan_file(zipped, "release.zip", known, hits)
+        check(len(hits) == 3, "zip: a renamed id file, and lump and texture inside its pak, are found")
 
         big_data = b"B" * (idscan.CHUNK_SIZE + 12345)
         big_path = os.path.join(tmp, "big.bin")

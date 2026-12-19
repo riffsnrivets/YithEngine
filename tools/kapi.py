@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Zero Engine gate: one command that says whether a commit is green.
 
-    kapi                 build + headless smoke test + behaviour traces + engine-free tests + repository checks,
+    kapi                 build + headless smoke test + behaviour traces + release zip +
+                         engine-free tests + repository checks,
                          then refresh ../zero.exe
     kapi --motorsuz      engine-free tests and repository checks only (what GitHub runs; needs no Quake data)
     kapi --temiz         same as kapi, after "make clean"
@@ -26,7 +27,12 @@ import socket
 import struct
 import subprocess
 import sys
+import tempfile
 import time
+import zipfile
+
+import paketle
+from paketle import ENEMIES
 
 ROOT = Path(__file__).resolve().parent.parent
 QUAKE = ROOT / 'Quake'
@@ -57,7 +63,7 @@ C_TESTS = [
      [TOOLS / 'weapons/lua_test_runner.c', *sorted((QUAKE / 'lua54').glob('l*.c'))],
      [([str(TOOLS / 'weapons' / t)], ROOT / 'sdk/example_lua') for t in ('test_weapons.lua', 'test_pickups.lua')]),
 ]
-PY_TESTS = [TOOLS / p for p in ('test_idscan.py', 'cook/test_zcook.py', 'cook/test_zcook_iqm.py', 'cook/test_zcook_tex.py',
+PY_TESTS = [TOOLS / p for p in ('test_idscan.py', 'test_paketle.py', 'cook/test_zcook.py', 'cook/test_zcook_iqm.py', 'cook/test_zcook_tex.py',
                                 'zero_pipeline/test_zmdl_build.py', 'test_zmdl_lod.py')]
 # scans of the repository itself: id data by content, the Lua API document, the TrenchBroom setup
 CHECKS = [TOOLS / p for p in ('idscan.py', 'api_check.py', 'maps/fgd_check.py')]
@@ -68,9 +74,16 @@ TRACES = [
     ('e1m2', 'trace_e1m2.cfg', 'baseline_e1m2_linux.txt', 'oyun'),
     ('zero_test1', 'trace_zero_test1.cfg', 'baseline_zero_test1.txt', 'ozgur'),
 ]
-# what sdk/example_lua needs next to itself
-ENEMIES = [TOOLS / 'iqm' / d / (n + e) for d, n in (('soldier', 'soldier'), ('', 'robot')) for e in ('.iqm', '.png', '.zsk')]
 SOLDIERS_ON_MAP = 8
+WARNINGS = []       # shown just above the verdict
+# for an unpacked release: Windows itself and nothing else, so a missing DLL is noticed
+BARE = {'PATH': os.pathsep.join([os.environ.get('SYSTEMROOT', '') + s for s in ('/System32', '')])}
+# console lines that mean something is missing or broken
+TROUBLE = re.compile(r"error|couldn't|could not|can't|cannot|not found|missing|no such|failed|unable|corrupt", re.I)
+# ... except these, whole lines: files a game may have, the first start, no music, no IPX, a sound LibreQuake lacks
+OPTIONAL = ("Couldn't load 'localization/loc_english.txt'", "couldn't exec autoexec.cfg", "couldn't exec config.cfg",
+            "Couldn't find a cdrip for track 0", 'WIPX_Init: Unable to open control socket, IPX disabled',
+            "Couldn't load sound/player/slimbrn2.wav")
 
 
 class Failed(Exception):
@@ -162,17 +175,19 @@ def engine_path():
     return {'PATH': os.pathsep.join([*map(str, dlls), os.environ['PATH']])}
 
 
-def smoke(log, maps, game=None, soldiers=0):
-    """Dedicated server, no window: load every map, let it run, and see that the server is still on it."""
-    base = WORK / 'ozgur'
+def smoke(log, maps, game=None, soldiers=0, installed=None):
+    """Dedicated server, no window: load every map, let it run, and see that the server is still on it.
+    installed: folder of an unpacked release, started as a double click would: no arguments about data, only its own DLLs."""
+    base = installed or WORK / 'ozgur'
     script = ''.join('map %s\n%sstatus\n' % (m, 'wait\n' * (100 if soldiers else 10)) for m in maps)
     (base / (game or 'id1') / 'duman.cfg').write_text(script + ('edicts\n' if soldiers else '') + 'quit\n')
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:     # a dedicated server insists on a port
         s.bind(('127.0.0.1', 0))
         port = s.getsockname()[1]
-    out = run(log, [EXE, '-dedicated', '2', '-ip', '127.0.0.1', '-port', port, '-noipx', '-basedir', base,
-                    *(['-game', game] if game else []), '+exec', 'duman.cfg'],
-              cwd=base, timeout=SMOKE_TIMEOUT, env=engine_path(), hidden=True)
+    data = [] if installed else ['-basedir', base, *(['-game', game] if game else [])]
+    out = run(log, [base / 'zero.exe' if installed else EXE, '-dedicated', '2', '-ip', '127.0.0.1', '-port', port, '-noipx', *data,
+                    '+exec', 'duman.cfg'],
+              cwd=base, timeout=SMOKE_TIMEOUT, env=BARE if installed else engine_path(), hidden=True)
     ran = re.findall(r'^map: +(\w+)', out, re.M)
     if ran != maps:
         raise Failed('açılmayan harita: %s' % (', '.join(m for m in maps if m not in ran) or 'sıra farklı'))
@@ -263,6 +278,38 @@ def eight_points():
     return '8/8 madde: menü, balta, tabanca, can, ölüm, 2. bölüm, kayıt, bitiş'
 
 
+def release():
+    """Build the release zip, check its contents, then unpack it into an empty folder and start it there."""
+    path, problems, pending = paketle.package(EXE, LIBREQUAKE)
+    if problems:
+        raise Failed('pakette olmaması gereken: ' + '; '.join(problems))
+    if pending:
+        WARNINGS.append('BEKLEYEN KARAR: pakette id dosyasıyla aynı %d dosya var (%s); geçici olarak geçildi, DURUM.md'
+                        % (len(pending), ', '.join(p.split(':')[-1] for p in pending)))
+    game, maps = paketle.define('ZERO_DEFAULT_GAME'), ['oda1', 'oda2']
+    with tempfile.TemporaryDirectory(prefix='zero paket ', ignore_cleanup_errors=True) as tmp:
+        folder = Path(tmp)
+        with zipfile.ZipFile(path) as z:
+            z.extractall(folder)
+        smoke('paket', maps, game, installed=folder)
+        # the same with a window, from the menu: what only the client loads
+        (folder / game / 'duman.txt').write_text('wait 20\nkey enter\nwait 5\nkey enter\n' + ''.join(
+            '%singame %s\nwait 100\necho PAKET %s\n' % ('map oda2\n' if m == 'oda2' else '', m, m) for m in maps) + 'quit\n')
+        run('paket', [folder / 'zero.exe', '-window', '-nomouse', '-condebug', '+z_script', 'duman.txt'], cwd=folder,
+            timeout=TRACE_TIMEOUT, env=BARE)
+        console = folder / 'qconsole.log'
+        if not console.is_file():
+            raise Failed('günlük oluşmadı; Zero Engine zaten açıksa kapatıp yeniden dene')
+        shutil.copyfile(console, WORK / 'paket_pencere.log')
+    text = [(WORK / f).read_text('utf-8', 'replace') for f in ('paket.log', 'paket_pencere.log')]
+    if re.findall(r'^PAKET (\w+)', text[1], re.M) != maps:
+        raise Failed('menüden oyun açılmadı (günlük: paket_pencere.log)')
+    bad = [s.strip() for t in text for s in t.splitlines() if TROUBLE.search(s) and s.strip() not in OPTIONAL]
+    if bad:
+        raise Failed('%d hata satırı, ilki: %s' % (len(bad), bad[0]))
+    return '%s %.1f MB, boş klasörde penceresiz ve pencereli açıldı, hata 0' % (path.name, path.stat().st_size / 1e6)
+
+
 def step(name, fn, *args):
     t = time.monotonic()
     try:
@@ -283,8 +330,13 @@ def engine_steps(clean, tests):
         return False
     jobs = [tests.submit(step, 'duman zero_test1', smoke, 'duman', ['oda1', 'oda2', 'zero_test1'], 'iz_zero_test1', SOLDIERS_ON_MAP),
             tests.submit(step, 'duman LibreQuake', smoke, 'duman_lq', maps)]
-    ok = all([step('sekiz madde', eight_points)] + [step('iz ' + t[0], trace, *t) for t in TRACES])
+    ok = all([step('sekiz madde', eight_points), step('paket', release)] + [step('iz ' + t[0], trace, *t) for t in TRACES])
     return all([j.result() for j in jobs]) and ok
+
+
+def setup_path():
+    if WINDOWS:     # gcc for the C tests; test_zcook_iqm.py looks for it on PATH too
+        os.environ['PATH'] = str(MSYS / 'mingw64/bin') + os.pathsep + os.environ['PATH']
 
 
 def main():
@@ -297,8 +349,7 @@ def main():
     if WORK.exists():
         shutil.rmtree(WORK)
     WORK.mkdir()
-    if WINDOWS:     # gcc for the C tests; test_zcook_iqm.py looks for it on PATH too
-        os.environ['PATH'] = str(MSYS / 'mingw64/bin') + os.pathsep + os.environ['PATH']
+    setup_path()
 
     t = time.monotonic()
     with ThreadPoolExecutor(TEST_WORKERS) as tests:
@@ -315,6 +366,8 @@ def main():
         except OSError as e:
             print('UYARI: %s yenilenemedi: %s' % (target, e))
             ok = False
+    for w in WARNINGS:
+        print('UYARI: ' + w)
     print('\nKAPI %s (%.0f sn)%s' % ('YEŞİL' if ok else 'KIRMIZI', time.monotonic() - t,
                                     '' if ok else '  günlükler: %s' % WORK))
     return 0 if ok else 1

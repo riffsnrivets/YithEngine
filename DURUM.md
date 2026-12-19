@@ -1,6 +1,6 @@
 # Zero Engine — durum
 
-Güncelleme: 20 Aralık 2026 (M2 kapandı: Emre'nin göz testi geçti, namlu ışığı kısıldı. Sırada M3a: paket).
+Güncelleme: 20 Aralık 2026 (M2 kapandı; M3a bitti: paket ve temiz kurulum. Emre'den iki karar bekleniyor: isim, iki LibreQuake dosyası).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
@@ -20,6 +20,7 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Sekiz madde (`tools/oyun`): örnek oyun iki ayrı çalıştırmada menüden bitişe oynanır; yeni oyun, balta, yerden tabanca, can, ölüm,
   iki bölümün bütünü, kaydet/yükle, bitiş ekranı. Menü ve ilk oda gerçek tuşlarla, geri kalanı `bot.lua` ile. Harita, düşman veya silah
   değişirse `kosu1.txt` / `kosu2.txt` süreleri ve `bot.lua` içindeki yol da değişebilir.
+- Paket (`tools/paketle.py`): zip üretilir, içi taranır, boş bir geçici klasörde önce penceresiz, sonra menüden açılır. Ayrıntı aşağıda.
 - Duman testi (motor penceresiz, `-dedicated`): `oda1`, `oda2`, `zero_test1` (8 asker) ve LibreQuake'in 41 haritasının hepsi açılıyor mu.
 - `zero_test1` izi ve duman testi id verisi kullanmaz (LibreQuake + `sdk/example_lua`). Ayrıntı: `tools/trace/README.md`.
 - İzler geçici klasörde koşar; `qzero` içinde hiçbir şey gizlenmez. `id1`, `qzero\maps\e1m2` ve LibreQuake gerekir.
@@ -50,6 +51,22 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Silah modelleri ve sesleri artık depoda, kaynak notlarıyla. Tabanca dokusunun kullanılmayan köşesinde Quake 2'den türemiş bir parça vardı;
   depodaki kopyada silindi. `qzero\models\v_pistol.png` eski hâliyle duruyor: dağıtılmamalı.
 
+## Paket (M3a)
+
+- Tek komut: `py -3 tools/paketle.py` → `ciktilar/zero_ornek_0.7.1.zip` (19 MB, git dışında). Kapı da aynı zip'i üretir ve sınar.
+- İçinde: `zero.exe`, gereken 9 DLL, `zbase` (LibreQuake'in haritasız, demosuz, müziksiz bölümü), `qzero` (örnek oyun), `LICENSE`,
+  `THIRD_PARTY.md`, `OKUBENI.txt`. Motor, yanında `zbase` klasörü varsa `id1` yerine onu kullanır (`Quake/common.c`).
+- Denetim: `idscan` artık zip'in içine de bakar ve ikinci bir liste kullanır (`tools/idscan_turetilmis.txt`: 20 türetilmiş canavar modeli,
+  eski tabancanın dokusu ve `.mdl`'i). `paketle.py` aynı dosyaları adla da arar.
+- Temiz kurulumda "hata 0": konsolda hata satırı yok. Zararsız altı satır `tools/kapi.py` içinde tek tek yazılı (`OPTIONAL`).
+
+Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak başına 350 `z_budget` ölçümü, en yüksek değerler):
+
+- Basamak 2, `oda1`: 8704 / 50000 üçgen, model 1120 / 4000, kemik 26 / 64, doku 256 / 512, görünen dokular 1,1 / 16 MB. Taşma yok.
+- Basamak 2, `oda2`: 7970 / 50000 üçgen, model 1120 / 4000, kemik 26 / 64, doku 256 / 512, görünen dokular 1,2 / 16 MB. Taşma yok.
+- Basamak 4: sahne sayıları aynı. Bu basamağın sınırı yok, yani burada taşma zaten olamaz.
+- Balta modeli 1404 üçgen (ilk oda, balta eldeyken); o da basamak 2'ye sığıyor. İçerik küçültülmedi.
+
 ## Çalışma düzeni
 
 - Codex ve agy gerektiğinde tek seferlik kullanılabilir (Emre, 19 Aralık 2026). İşi kim yazarsa yazsın kabul her zaman kapıdan geçer.
@@ -66,12 +83,14 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 
 ## Açık kararlar
 
-- LibreQuake'in `gfx/palette.lmp` ve `gfx/pop.lmp` dosyaları id'ninkiyle birebir aynı (idscan buldu). LibreQuake `pop.lmp` için GPL2 diyor.
-  Oyunla birlikte dağıtmadan önce karar verilmeli.
-- `qzero\progs` içindeki 20 `*_lod1/_lod2.mdl`, id modellerinden sadeleştirildi: dağıtılamaz. Değiştirilmiş oldukları için idscan bulamaz.
+- **Emre karar verecek:** `gfx/palette.lmp` ve `gfx/pop.lmp` id'ninkiyle birebir aynı. Şimdi `zbase/pak0.pak` içinde, LibreQuake'ten geldiği gibi duruyorlar.
+  Kapı yalnız bu iki özeti geçici olarak "BEKLEYEN KARAR" uyarısıyla geçiriyor (`tools/paketle.py`, `PENDING`). Karar verilmeden zip dağıtılmamalı.
+  Seçenek 1, istisna listesi + gerekçe: iş yok. LibreQuake `pop.lmp`'ye GPL2 diyor; palet (768 baytlık renk tablosu) için özel bir not yok, genel BSD'ye giriyor.
+  Seçenek 2, kendimizinki: `pop.lmp` için motordaki kayıt denetimi kalkar (küçük iş); kendi palet bütün 8 bit doku ve resimlerin yeniden çevrilmesini ister (büyük iş, renkler değişir).
+- `qzero\progs` içindeki 20 `*_lod1/_lod2.mdl`, id modellerinden sadeleştirildi: dağıtılamaz. Özetleri `tools/idscan_turetilmis.txt` içinde.
 - GitHub önbelleğinde eski kayıtlar kalabilir; gerekirse GitHub desteğine silme talebi.
 
 ## Sıradaki kartlar
 
-- Önce M2b göz testi: Emre `play_oda.bat` ile baştan sona oynar (namlu ışığı da orada görülür). Sonraki kart Emre ile seçilecek.
-  Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
+- M3b: isim kararından sonra motorun adı, simge, açılış ekranı, pencere başlığı ve paketteki `qzero` klasörünün adı. Menüde şimdi "LIBREQUAKE" yazıyor.
+- Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.

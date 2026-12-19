@@ -5,6 +5,7 @@
 #define ZERO_ENGINE_NAME	"Zero Engine"
 #define ZERO_ENGINE_VERSION	"0.7.1"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
+#define ZERO_BASE_GAME	"zbase"	/* base data of a release; used instead of id1 where it exists */
 
 extern cvar_t z_fogcull, z_fogcull_dist, z_particles, z_quality, z_autoquality, z_content;
 extern cvar_t z_startmap;	/* zero_gameapi.c: map of "new game" and of a dedicated server without +map */

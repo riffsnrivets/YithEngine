@@ -2492,6 +2492,8 @@ _add_path:
 //==============================================================================
 //johnfitz -- dynamic gamedir stuff -- modified by QuakeSpasm team.
 //==============================================================================
+static const char *com_basegame = GAMENAME;	// Zero: or ZERO_BASE_GAME, see COM_InitFilesystem
+
 static void COM_Game_f (void)
 {
 	if (Cmd_Argc() > 1)
@@ -2518,8 +2520,8 @@ static void COM_Game_f (void)
 				Con_Printf ("invalid mission pack argument to \"game\"\n");
 				return;
 			}
-			if (!q_strcasecmp(p, GAMENAME)) {
-				Con_Printf ("no mission pack arguments to %s game\n", GAMENAME);
+			if (!q_strcasecmp(p, com_basegame)) {
+				Con_Printf ("no mission pack arguments to %s game\n", com_basegame);
 				return;
 			}
 		}
@@ -2579,7 +2581,7 @@ static void COM_Game_f (void)
 		rogue = false;
 		standard_quake = true;
 
-		if (q_strcasecmp(p, GAMENAME)) //game is not id1
+		if (q_strcasecmp(p, com_basegame)) //game is not id1
 		{
 			if (*p2) {
 				COM_AddGameDirectory (com_basedir, &p2[1]);
@@ -2609,7 +2611,7 @@ static void COM_Game_f (void)
 			q_snprintf (com_gamedir, sizeof(com_gamedir), "%s/%s",
 					(host_parms->userdir != host_parms->basedir)?
 						   host_parms->userdir : com_basedir,
-					GAMENAME);
+					com_basegame);
 		}
 
 		COM_RungRescan ();	// Zero: rung folders of the new game directories
@@ -2665,9 +2667,12 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 	if ((com_basedir[j-1] == '\\') || (com_basedir[j-1] == '/'))
 		com_basedir[j-1] = 0;
 
+	// Zero: a release brings its own base data; it must not mix with an id1 next to or above it
+	if (Sys_FileType (va("%s/%s", com_basedir, ZERO_BASE_GAME)) == FS_ENT_DIRECTORY)
+		com_basegame = ZERO_BASE_GAME;
 	// Zero: zero.exe may live in a sub folder (e.g. "Quake Zero\zero_engine");
 	// with no -basedir and no id1 here, look one level up for the game data.
-	if (!COM_CheckParm ("-basedir") && Sys_FileType (va("%s/%s", com_basedir, GAMENAME)) != FS_ENT_DIRECTORY)
+	else if (!COM_CheckParm ("-basedir") && Sys_FileType (va("%s/%s", com_basedir, GAMENAME)) != FS_ENT_DIRECTORY)
 	{
 		char parent[MAX_OSPATH];
 		char *slash;
@@ -2684,7 +2689,7 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 	}
 
 	// start up with GAMENAME by default (id1)
-	COM_AddGameDirectory (com_basedir, GAMENAME);
+	COM_AddGameDirectory (com_basedir, com_basegame);
 
 	/* this is the end of our base searchpath:
 	 * any set gamedirs, such as those from -game command line
