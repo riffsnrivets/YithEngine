@@ -1,22 +1,24 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (K0 lisans temizliği).
+Güncelleme: 19 Aralık 2026 (S0: tek komutluk kapı).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
-- **Son yeşil commit:** `9ff6689` (kapı geçti: 64 bit derleme, e1m1 1422 kare ve e1m2 900 kare iz AYNI, motorsuz testler)
+- **Son yeşil commit:** `2cc24cd` (`kapi` yeşil; GitHub'da Linux, MinGW ve motorsuz testler yeşil)
+- **Exe:** adı artık hep `zero.exe`. `kapi` yeşilse `zero_engine\zero.exe` yenilenir; bütün `.bat` kısayolları onu açar.
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
   Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
 
-## Kapı (şimdilik elle; S0'da tek komut olacak)
+## Kapı
 
-1. Derleme (MSYS2): `C:\msys64\usr\bin\bash.exe -lc` ile `MSYSTEM=MINGW64`,
-   `cd Quake && make -f Makefile.w64 USE_SDL2=1 -j8` — hatasız bitmeli.
-2. İz testi: exe `-basedir "C:\Quake Zero" -game qzero -window -nomouse +cl_zpredict 0`
-   ile `+map e1m1 +exec win_trace_e1m1.cfg` (qzero'nun kendi e1m1'i ve `scripts` gizli) ve
-   `+map e1m2 +exec win_trace_e1m2.cfg`; `qzero\traces\win_*.txt` dosyaları
-   `tools/trace/baseline_*_linux.txt` ile satır satır AYNI olmalı (CRLF/LF farkı yok sayılır).
-3. Motorsuz testler: `tools/phys`, `tools/pmove`, `tools/lagcomp` (gcc), `tools/weapons` (Lua koşucu),
-   `tools/cook` ve `tools/zero_pipeline/test_zmdl_build.py` (`py -3`). Palet yoksa palet testleri atlanır.
+Depo kökünde tek komut: `.\kapi.cmd` (yaklaşık 2 dakika; oyun kapalı olmalı, iz testi sırasında oyun penceresi açılır).
+Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrıntı: `tools/kapi.py`.
+
+- 64 bit derleme, e1m1 (1422 kare) ve e1m2 (900 kare) izi, bütün motorsuz testler.
+- İzler geçici klasörde koşar; `qzero` içinde hiçbir şey gizlenmez. `id1` ve `qzero\maps\e1m2` gerekir.
+- `--temiz`: baştan derler. `--motorsuz`: yalnız motorsuz testler (GitHub bunu koşar).
+- GitHub'da Quake paleti olmadığı için `test_zmdl_build` (14 test) orada atlanır; bu bilgisayarda koşar.
+- Kapıda olmayan eski testler: `tools/dsp/test_m_dsp.py`, `tools/sound/soldier/test_soldier_lua.py`
+  (depoda olmayan klasörleri arıyorlar).
 
 ## Açık kararlar
 
@@ -25,7 +27,6 @@ Güncelleme: 19 Aralık 2026 (K0 lisans temizliği).
 
 ## Sıradaki kartlar
 
-- **S0:** tek komutluk `kapi`; sabit adlı `zero.exe`; GitHub'da Linux + MinGW derlemesi ve motorsuz testler.
 - **M1a:** LibreQuake ile açılış keşfi. İndirme Emre onaylı: `full.zip` (115.678.161 bayt),
   https://github.com/lavenderdotpet/LibreQuake/releases/download/v0.09-beta/full.zip — depoya girmez.
 - **M1b:** başsız duman testi + kendi haritamızda iz testi.
