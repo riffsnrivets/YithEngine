@@ -1,7 +1,7 @@
 /* Standalone C99 tests. No engine, map, game VM or external SDK is loaded.
  * GPL-2.0-or-later. Test storage and fake entities are caller-owned fixed arrays. */
 #include "zero_lagcomp.h"
-#include "test_support/zero_pmove.h"
+#include "zero_pmove.h"
 #include <stdio.h>
 #include <string.h>
 #include <math.h>

@@ -266,17 +266,17 @@ OBJS = strlcat.o \
 
 .PHONY:	clean debug release
 
-DEFAULT_TARGET = quakespasm
+DEFAULT_TARGET = zero
 all: $(DEFAULT_TARGET)
 
 %.o:	%.c
 	$(CC) $(DFLAGS) -c $(CFLAGS) $(SDL_CFLAGS) -o $@ $<
 
-quakespasm:	$(OBJS)
+zero:	$(OBJS)
 	$(LINKER) $(OBJS) $(LDFLAGS) $(LIBS) $(SDL_LIBS) -o $@
 	$(call do_strip,$@)
 
-release:	quakespasm
+release:	zero
 debug:
 	$(error Use "make DEBUG=1")
 
@@ -285,13 +285,13 @@ clean:
 
 ifeq ($(HOST_OS),haiku)
 QS_APP_DIR=$(shell finddir B_APPS_DIRECTORY)/QuakeSpasm/
-install:	quakespasm
+install:	zero
 	mkdir -p $(QS_APP_DIR)
-	cp quakespasm $(QS_APP_DIR)
+	cp zero $(QS_APP_DIR)
 	cp quakespasm.pak $(QS_APP_DIR)
 else
-install:	quakespasm
-	cp quakespasm /usr/local/games/quake
+install:	zero
+	cp zero /usr/local/games/quake
 endif
 
 sinclude $(OBJS:.o=.d)

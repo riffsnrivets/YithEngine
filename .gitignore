@@ -2,6 +2,8 @@ Quake/*.o
 Quake/*.d
 Quake/*.res
 Quake/quakespasm
+Quake/zero
+.kapi/
 Quake/*.exe
 ciktilar/
 izinler/

@@ -1,0 +1,21 @@
+name: Engine-free tests
+
+on: [push, pull_request]
+
+jobs:
+  tests:
+    name: Engine-free tests
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Install Dependencies
+      run: sudo apt update && sudo apt install gcc python3-numpy python3-pil
+
+    - name: Run
+      run: /usr/bin/python3 tools/kapi.py --motorsuz
+
+    - name: Logs
+      if: failure()
+      run: tail -n 60 .kapi/*.log

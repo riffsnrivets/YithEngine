@@ -1,5 +1,8 @@
 # Behaviour traces (SDK steps 1-2)
 
+`kapi` (repository root, see `tools/kapi.py`) records both traces in a throw-away game folder and
+compares them with the `baseline_*_linux.txt` files. By hand:
+
 Record (Linux test harness, game dir qzero):
 
     ./zero -basedir . -game qzero -window +map e1m2 +exec trace_e1m2.cfg
