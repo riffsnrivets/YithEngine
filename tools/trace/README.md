@@ -5,8 +5,8 @@ them with `baseline_e1m1_combat_linux.txt`, `baseline_e1m2_linux.txt` and `basel
 
 Record (Linux test harness, game dir qzero):
 
-    ./zero -basedir . -game qzero -window +map e1m2 +exec trace_e1m2.cfg
-    ./zero -basedir . -game qzero -window +map e1m1 +exec trace_e1m1_combat.cfg
+    ./yith -basedir . -game qzero -window +map e1m2 +exec trace_e1m2.cfg
+    ./yith -basedir . -game qzero -window +map e1m1 +exec trace_e1m1_combat.cfg
 
 then `z_svtrace_compare <a> <b>` (files in qzero/traces/).
 

@@ -1,4 +1,4 @@
--- Zero Engine — Soldier AI module (Task S, motor 0.5.7+)
+-- Yith Engine — Soldier AI module (Task S, motor 0.5.7+)
 -- States: idle, patrol, alert, attack, chase, pain, dead
 -- Decision rate: 10 Hz (think 0.1 s) with randomized initial phase per soldier.
 
@@ -64,7 +64,7 @@ local function angle_diff(cur, tgt)
   return d
 end
 
--- Yaw in degrees from vector (dx, dy) in Quake (+X forward, +Y left)
+-- Yaw in degrees from vector (dx, dy) in the engine (+X forward, +Y left)
 local function vec_to_yaw(dx, dy)
   if dx == 0.0 and dy == 0.0 then return 0.0 end
   return deg(atan(dy, dx)) % 360.0

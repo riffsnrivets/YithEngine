@@ -2,8 +2,8 @@
 #ifndef ZERO_H
 #define ZERO_H
 
-#define ZERO_ENGINE_NAME	"Zero Engine"
-#define ZERO_ENGINE_VERSION	"0.7.1"
+#define ZERO_ENGINE_NAME	"Yith Engine"
+#define ZERO_ENGINE_VERSION	"1.0.0-rc"
 #define ZERO_DEFAULT_GAME	"qzero"	/* game folder used when no -game is given */
 #define ZERO_BASE_GAME	"zbase"	/* base data of a release; used instead of id1 where it exists */
 
@@ -17,6 +17,9 @@ extern cvar_t z_rendermode, z_addparticles, z_glow_dist;
 extern cvar_t z_boom, z_boom_shake;
 
 void		Zero_Init (void);
+void		Zero_PrintVersion (void);	/* zero_splash.c: -version, with the copyright lines */
+void		Zero_SplashBegin (void);	/* zero_splash.c: the picture shown while the engine starts */
+void		Zero_SplashEnd (void);
 void		Zero_Frame (double frametime);
 void		Zero_GuessTierFromRenderer (const char *renderer);
 qboolean	Zero_FogCullActive (void);

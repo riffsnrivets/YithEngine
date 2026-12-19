@@ -142,6 +142,12 @@ int main(int argc, char *argv[])
 
 	COM_InitArgv(parms.argc, parms.argv);
 
+	if (COM_CheckParm ("-version"))
+	{
+		Zero_PrintVersion ();
+		return 0;
+	}
+
 	isDedicated = (COM_CheckParm("-dedicated") != 0);
 
 #if defined(__MINGW32__) && !defined(_WIN64)
@@ -157,7 +163,7 @@ int main(int argc, char *argv[])
 
 	Sys_Init();
 
-	Sys_Printf("Initializing QuakeSpasm v%s\n", QUAKESPASM_VER_STRING);
+	Sys_Printf("Initializing " ZERO_ENGINE_NAME " " ZERO_ENGINE_VERSION "\n");
 
 	parms.memsize = Zero_DefaultMemory ();
 	if (COM_CheckParm("-heapsize"))

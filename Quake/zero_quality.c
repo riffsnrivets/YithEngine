@@ -324,7 +324,7 @@ void Zero_ContentLatch (void)
 	}
 	if (!COM_SetContentRung (rung))
 		return;		/* same rung as the last map, or no rung folders anywhere */
-	Con_DPrintf ("Zero: content rung %d, flushing cached models and sounds\n", rung);
+	Con_DPrintf ("Yith: content rung %d, flushing cached models and sounds\n", rung);
 	S_StopAllSounds (true);	/* channels must not keep playing samples that are about to go */
 	R_Decals_Clear ();		/* decals hold entity pointers into the client state */
 	Zero_SkelClearCache ();		/* per-entity pose / LOD / share caches, keyed by entity and model */
@@ -345,7 +345,7 @@ void Zero_ContentLatch (void)
 void Zero_ContentReport (void)
 {
 	if (COM_ContentRung () < COM_RUNG_PLAIN && COM_RungFiles () > 0)
-		Con_Printf ("Zero: content rung %d (rung folders in use)\n", COM_ContentRung ());
+		Con_Printf ("Yith: content rung %d (rung folders in use)\n", COM_ContentRung ());
 }
 
 static void Zero_ApplyTier (int tier, qboolean announce)
@@ -360,9 +360,9 @@ static void Zero_ApplyTier (int tier, qboolean announce)
 	if (z_quality.value != tier)
 		Cvar_SetValueQuick (&z_quality, tier);
 	if (announce && z_last_fps > 0)
-		Con_Printf ("Zero: quality tier %s, %s (%.0f fps measured)\n", ztiers[tier].name, ztiers[tier].label, z_last_fps);
+		Con_Printf ("Yith: quality tier %s, %s (%.0f fps measured)\n", ztiers[tier].name, ztiers[tier].label, z_last_fps);
 	else if (announce)
-		Con_Printf ("Zero: quality tier %s, %s\n", ztiers[tier].name, ztiers[tier].label);
+		Con_Printf ("Yith: quality tier %s, %s\n", ztiers[tier].name, ztiers[tier].label);
 	z_acc_time = 0;
 	z_acc_frames = 0;
 	z_good_windows = 0;
@@ -428,7 +428,7 @@ void Zero_Frame (double frametime)
 	{
 		if (z_autoquality.value && z_guessed_tier >= 0)
 		{
-			Con_Printf ("Zero: renderer \"%s\" -> starting tier %d\n", z_renderer, z_guessed_tier);
+			Con_Printf ("Yith: renderer \"%s\" -> starting tier %d\n", z_renderer, z_guessed_tier);
 			Zero_ApplyTier (z_guessed_tier, false);
 		}
 		else

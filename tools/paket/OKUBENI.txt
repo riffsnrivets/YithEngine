@@ -1,6 +1,6 @@
-ÖRNEK OYUN
+YITH ENGINE - ÖRNEK OYUN
 
-Zip'i boş bir klasöre açın, zero.exe dosyasına çift tıklayın. Quake gerekmez, kurulum yoktur.
+Zip'i boş bir klasöre açın, yith.exe dosyasına çift tıklayın. Başka bir oyun gerekmez, kurulum yoktur.
 Menüden SOLO > NEW GAME ile başlar; iki bölüm, yaklaşık on dakika.
 
   W A S D     yürü              1 / 2       balta / tabanca (tabanca yerden alınır)
@@ -11,7 +11,7 @@ Menüden SOLO > NEW GAME ile başlar; iki bölüm, yaklaşık on dakika.
 Bütün düşmanlar ölünce çıkış açılır. Ayarlar ve kayıtlar bu klasörde durur; silmek için klasörü silin.
 
 Klasörler
-  zbase       taban veri (LibreQuake'in bu oyuna gereken bölümü)
+  zbase       taban veri (kaynağı: THIRD_PARTY.md)
   qzero       örnek oyun: haritalar, modeller, sesler, Lua betikleri. Değiştirmeye qzero\README.md ile başlayın.
 
 Windows 10 veya 11, 64 bit. Lisanslar: LICENSE, THIRD_PARTY.md, zbase\docs.

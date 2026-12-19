@@ -483,7 +483,7 @@ static void Host_Status_f (void)
 		print_fn = SV_ClientPrintf;
 
 	print_fn ("host:    %s\n", Cvar_VariableString ("hostname"));
-	print_fn ("version: %4.2f\n", VERSION);
+	print_fn ("version: " ZERO_ENGINE_NAME " " ZERO_ENGINE_VERSION "\n");
 	if (tcpipAvailable)
 		print_fn ("tcp/ip:  %s\n", my_tcpip_address);
 	if (ipxAvailable)

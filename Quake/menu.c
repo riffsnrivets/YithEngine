@@ -1235,7 +1235,7 @@ void M_Options_Draw (void)
 	// OPT_ALWAYRUN:
 	M_Print (16, 32 + 8*OPT_ALWAYRUN,	"            Always Run");
 	if (cl_alwaysrun.value)
-		M_Print (220, 32 + 8*OPT_ALWAYRUN, "quakespasm");
+		M_Print (220, 32 + 8*OPT_ALWAYRUN, "on");
 	else if (cl_forwardspeed.value > 200.0)
 		M_Print (220, 32 + 8*OPT_ALWAYRUN, "vanilla");
 	else
@@ -1690,8 +1690,8 @@ qboolean M_Quit_TextEntry (void)
 
 void M_Quit_Draw (void) //johnfitz -- modified for new quit message
 {
-	char	msg1[] = "QuakeSpasm " QUAKESPASM_VER_STRING;
-	char	msg2[] = "by Ozkan Sezer,Eric Wasylishen,others"; /* msg2/msg3 are [38] at most */
+	char	msg1[] = ZERO_ENGINE_NAME " " ZERO_ENGINE_VERSION;
+	char	msg2[] = "Free software, GNU GPL"; /* msg2/msg3 are [38] at most */
 	char	msg3[] = "Press y to quit";
 	int		boxlen;
 
@@ -2051,7 +2051,7 @@ typedef struct
 
 episode_t	episodes[] =
 {
-	{"Welcome to Quake", 0, 1},
+	{"Entrance", 0, 1},
 	{"Doomed Dimension", 1, 8},
 	{"Realm of Black Magic", 9, 7},
 	{"Netherworld", 16, 7},
@@ -2435,7 +2435,7 @@ void M_Search_Draw (void)
 		return;
 	}
 
-	M_PrintWhite ((320/2) - ((22*8)/2), 64, "No Quake servers found");
+	M_PrintWhite ((320/2) - ((16*8)/2), 64, "No servers found");
 	if ((realtime - searchCompleteTime) < 3.0)
 		return;
 

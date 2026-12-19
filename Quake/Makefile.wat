@@ -135,7 +135,7 @@ SDL_win32_main.obj: ../Windows/SDL/main/SDL_win32_main.c
 	wcc386 $(CFLAGS_BASE) $(SDL_CFLAGS) -fo=$^@ $<
 SDL_windows_main.obj: ../Windows/SDL2/main/SDL_windows_main.c
 	wcc386 $(CFLAGS_BASE) $(SDL_CFLAGS) -I../Windows/SDL2/main -fo=$^@ $<
-quakespasm.res: ../Windows/QuakeSpasm.rc
+quakespasm.res: ../Windows/yith.rc
 	wrc -q -r -bt=nt -I../Windows -fo=$^@ $<
 
 # ----------------------------------------------------------------------------

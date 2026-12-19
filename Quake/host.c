@@ -256,8 +256,7 @@ void	Host_FindMaxClients (void)
 
 void Host_Version_f (void)
 {
-	Con_Printf ("Quake Version %1.2f\n", VERSION);
-	Con_Printf ("QuakeSpasm Version " QUAKESPASM_VER_STRING "\n");
+	Con_Printf (ZERO_ENGINE_NAME " " ZERO_ENGINE_VERSION "\n");
 	Con_Printf ("Exe: " __TIME__ " " __DATE__ "\n");
 }
 
@@ -930,6 +929,7 @@ void Host_Init (void)
 		IN_Init ();
 		TexMgr_Init (); //johnfitz
 		Draw_Init ();
+		Zero_SplashBegin ();
 		SCR_Init ();
 		R_Init ();
 		Zero_Init ();
@@ -946,10 +946,11 @@ void Host_Init (void)
 	host_hunklevel = Hunk_LowMark ();
 
 	host_initialized = true;
-	Con_Printf ("\n========= Quake Initialized =========\n\n");
+	Con_Printf ("\n========= " ZERO_ENGINE_NAME " Initialized =========\n\n");
 
 	if (cls.state != ca_dedicated)
 	{
+		Zero_SplashEnd ();
 		Cbuf_InsertText ("exec quake.rc\n");
 	// johnfitz -- in case the vid mode was locked during vid_init, we can unlock it now.
 		// note: two leading newlines because the command buffer swallows one of them.

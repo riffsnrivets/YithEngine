@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Zero Engine gate: one command that says whether a commit is green.
+"""Yith Engine gate: one command that says whether a commit is green.
 
     kapi                 build + headless smoke test + behaviour traces + release zip +
                          engine-free tests + repository checks,
-                         then refresh ../zero.exe
+                         then refresh ../yith.exe
     kapi --motorsuz      engine-free tests and repository checks only (what GitHub runs; needs no Quake data)
     kapi --temiz         same as kapi, after "make clean"
 
@@ -31,6 +31,7 @@ import tempfile
 import time
 import zipfile
 
+import kimlik_check
 import paketle
 from paketle import ENEMIES
 
@@ -40,7 +41,7 @@ TOOLS = ROOT / 'tools'
 WORK = ROOT / '.kapi'
 WINDOWS = os.name == 'nt'
 MSYS = Path(os.environ.get('MSYS2_ROOT', r'C:\msys64'))
-EXE = QUAKE / ('zero.exe' if WINDOWS else 'zero')
+EXE = QUAKE / ('yith.exe' if WINDOWS else 'yith')
 BASEDIR = Path(os.environ.get('ZERO_BASEDIR', ROOT.parent.parent))
 LIBREQUAKE = Path(os.environ.get('ZERO_LIBREQUAKE', BASEDIR / 'librequake/v0.09-beta/full'))
 TEST_WORKERS = 4
@@ -66,8 +67,8 @@ C_TESTS = [
 PY_TESTS = [TOOLS / p for p in ('test_idscan.py', 'test_paketle.py', 'cook/test_zcook.py', 'cook/test_zcook_iqm.py', 'cook/test_zcook_tex.py',
                                 'zero_pipeline/test_zmdl_build.py', 'test_zmdl_lod.py')]
 # scans of the repository itself: id data by content, the Lua API document, the TrenchBroom setup,
-# the tool that starts a new game, the first-game guide
-CHECKS = [TOOLS / p for p in ('idscan.py', 'api_check.py', 'maps/fgd_check.py', 'yeni_oyun_check.py', 'kilavuz_check.py')]
+# the tool that starts a new game, the first-game guide, the engine's name in what a player sees
+CHECKS = [TOOLS / p for p in ('idscan.py', 'api_check.py', 'maps/fgd_check.py', 'yeni_oyun_check.py', 'kilavuz_check.py', 'kimlik_check.py')]
 
 # map, input script, baseline, data folder in .kapi
 TRACES = [
@@ -185,7 +186,7 @@ def smoke(log, maps, game=None, soldiers=0, installed=None):
         s.bind(('127.0.0.1', 0))
         port = s.getsockname()[1]
     data = [] if installed else ['-basedir', base, *(['-game', game] if game else [])]
-    out = run(log, [base / 'zero.exe' if installed else EXE, '-dedicated', '2', '-ip', '127.0.0.1', '-port', port, '-noipx', *data,
+    out = run(log, [base / 'yith.exe' if installed else EXE, '-dedicated', '2', '-ip', '127.0.0.1', '-port', port, '-noipx', *data,
                     '+exec', 'duman.cfg'],
               cwd=base, timeout=SMOKE_TIMEOUT, env=BARE if installed else engine_path(), hidden=True)
     ran = re.findall(r'^map: +(\w+)', out, re.M)
@@ -200,11 +201,11 @@ def smoke(log, maps, game=None, soldiers=0, installed=None):
 def trace(level, cfg, baseline, data):
     base, game = WORK / data, 'iz_' + level
     name = re.search(r'^z_svtrace (\S+)', (TOOLS / 'trace' / cfg).read_text(), re.M).group(1)
-    run(game, [EXE, '-basedir', base, '-game', game, '-window', '-nomouse', '+cl_zpredict', '0',
+    run(game, [EXE, '-basedir', base, '-game', game, '-window', '-nomouse', '-nosplash', '+cl_zpredict', '0',
                '+map', level, '+exec', 'iz.cfg'], cwd=base, timeout=TRACE_TIMEOUT, env=engine_path())
     result = base / game / 'traces' / (name + '.txt')
     if not result.is_file():
-        raise Failed('iz dosyası oluşmadı; Zero Engine zaten açıksa kapatıp yeniden dene')
+        raise Failed('iz dosyası oluşmadı; Yith Engine zaten açıksa kapatıp yeniden dene')
     want = (TOOLS / 'trace' / baseline).read_text().splitlines()
     got = result.read_text().splitlines()
     for i, (a, b) in enumerate(zip(want, got)):
@@ -234,7 +235,7 @@ def eight_points():
         run('oyun', [EXE, '-basedir', base, '-game', game, '-window', '-nomouse', '-condebug', '+z_script', script],
             cwd=base, timeout=TRACE_TIMEOUT, env=engine_path())
         if not log.is_file():
-            raise Failed('günlük oluşmadı; Zero Engine zaten açıksa kapatıp yeniden dene')
+            raise Failed('günlük oluşmadı; Yith Engine zaten açıksa kapatıp yeniden dene')
         shutil.copyfile(log, WORK / ('oyun_kosu%d.log' % n))
         lines = []
         for line in log.read_text('utf-8', 'replace').splitlines():
@@ -288,15 +289,18 @@ def release():
         folder = Path(tmp)
         with zipfile.ZipFile(path) as z:
             z.extractall(folder)
+        legal = run('paket_surum', [folder / 'yith.exe', '-version'], cwd=folder, timeout=30, env=BARE)
+        if '%s %s' % (paketle.define('ZERO_ENGINE_NAME'), paketle.define('ZERO_ENGINE_VERSION')) not in legal or 'Id Software' not in legal:
+            raise Failed('-version: sürüm ya da telif satırları yok')
         smoke('paket', maps, game, installed=folder)
         # the same with a window, from the menu: what only the client loads
         (folder / game / 'duman.txt').write_text('wait 20\nkey enter\nwait 5\nkey enter\n' + ''.join(
             '%singame %s\nwait 100\necho PAKET %s\n' % ('map oda2\n' if m == 'oda2' else '', m, m) for m in maps) + 'quit\n')
-        run('paket', [folder / 'zero.exe', '-window', '-nomouse', '-condebug', '+z_script', 'duman.txt'], cwd=folder,
+        run('paket', [folder / 'yith.exe', '-window', '-nomouse', '-condebug', '+z_script', 'duman.txt'], cwd=folder,
             timeout=TRACE_TIMEOUT, env=BARE)
         console = folder / 'qconsole.log'
         if not console.is_file():
-            raise Failed('günlük oluşmadı; Zero Engine zaten açıksa kapatıp yeniden dene')
+            raise Failed('günlük oluşmadı; Yith Engine zaten açıksa kapatıp yeniden dene')
         shutil.copyfile(console, WORK / 'paket_pencere.log')
     text = [(WORK / f).read_text('utf-8', 'replace') for f in ('paket.log', 'paket_pencere.log')]
     if re.findall(r'^PAKET (\w+)', text[1], re.M) != maps:
@@ -304,6 +308,9 @@ def release():
     bad = [s.strip() for t in text for s in t.splitlines() if TROUBLE.search(s) and s.strip() not in OPTIONAL]
     if bad:
         raise Failed('%d hata satırı, ilki: %s' % (len(bad), bad[0]))
+    bad = [s for t in text for s in kimlik_check.console(t)]
+    if bad:
+        raise Failed('konsolda "Quake" ya da eski ad, %d satır, ilki: %s' % (len(bad), bad[0]))
     return '%s %.1f MB, boş klasörde penceresiz ve pencereli açıldı, hata 0' % (path.name, path.stat().st_size / 1e6)
 
 
@@ -338,7 +345,7 @@ def setup_path():
 
 def main():
     sys.stdout.reconfigure(encoding='utf-8', errors='replace')
-    ap = argparse.ArgumentParser(prog='kapi', description='Zero Engine kapısı')
+    ap = argparse.ArgumentParser(prog='kapi', description='Yith Engine kapısı')
     ap.add_argument('--motorsuz', action='store_true', help='yalnız motorsuz testler')
     ap.add_argument('--temiz', action='store_true', help='derlemeden önce make clean')
     args = ap.parse_args()
@@ -356,7 +363,7 @@ def main():
         ok = all([j.result() for j in jobs]) and ok
 
     if ok and not args.motorsuz and WINDOWS:
-        target = ROOT.parent / 'zero.exe'
+        target = ROOT.parent / 'yith.exe'
         try:
             shutil.copy2(EXE, target)
             print('%s yenilendi' % target)

@@ -138,7 +138,7 @@ static zentity_t ZL_CheckOwned (lua_State *L, int idx)
 {
 	zentity_t id = ZL_CheckId (L, idx);
 	if (!ZL_Owned (id))
-		luaL_error (L, "entity %I is not owned by this script (QuakeC owns it, or it was removed)", (lua_Integer) id);
+		luaL_error (L, "entity %I is not owned by this script (the base game owns it, or it was removed)", (lua_Integer) id);
 	return id;
 }
 

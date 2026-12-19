@@ -28,6 +28,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 #include <mmsystem.h>
 
 #include "quakedef.h"
+#include "zero.h"
 
 #include <sys/types.h>
 #include <errno.h>
@@ -241,7 +242,7 @@ void Sys_Init (void)
 	if ((vinfo.dwMajorVersion < 4) ||
 		(vinfo.dwPlatformId == VER_PLATFORM_WIN32s))
 	{
-		Sys_Error ("QuakeSpasm requires at least Win95 or NT 4.0");
+		Sys_Error (ZERO_ENGINE_NAME " requires at least Win95 or NT 4.0");
 	}
 
 	if (vinfo.dwPlatformId == VER_PLATFORM_WIN32_NT)
@@ -296,7 +297,7 @@ void Sys_mkdir (const char *path)
 }
 
 static const char errortxt1[] = "\nERROR-OUT BEGIN\n\n";
-static const char errortxt2[] = "\nQUAKE ERROR: ";
+static const char errortxt2[] = "\nENGINE ERROR: ";
 
 void Sys_Error (const char *error, ...)
 {

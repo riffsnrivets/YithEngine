@@ -1,4 +1,6 @@
-// Zero Engine SDK example: started instead of the demo loop of id1.
+// Yith Engine SDK example: started instead of the demo loop of id1.
+// a setting the base default.cfg has for another engine: without this the console calls it unknown
+alias cl_particles_quake ""
 exec default.cfg
 exec config.cfg
 exec autoexec.cfg

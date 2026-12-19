@@ -1,4 +1,4 @@
--- Zero Engine SDK: server rules. This file only connects the modules next to it:
+-- Yith Engine SDK: server rules. This file only connects the modules next to it:
 --   campaign.lua  levels, locked exit, end screen        weapons.lua  axe and pistol (weapons_*.lua)
 --   soldier.lua   first enemy                            pickups.lua  weapons, ammo and medkits on the floor
 --   robot.lua     second enemy                           coins.lua    tokens, for maps without a lua_exit
@@ -151,7 +151,7 @@ function game.load(data)
   engine.net_set(0, "tokens_total", total)
 end
 
--- Classes QuakeC does not know: maps can place "lua_token" or "monster_soldier_lua" directly
+-- Classes the base game does not know: maps can place "lua_token" or "monster_soldier_lua" directly
 game.classes.lua_token = function(id)
   coins.make(id, picked)
   total = total + 1

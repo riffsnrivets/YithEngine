@@ -122,10 +122,10 @@ void SV_Init (void)
 	switch (sv_protocol)
 	{
 	case PROTOCOL_NETQUAKE:
-		p = "NetQuake";
+		p = "classic";
 		break;
 	case PROTOCOL_FITZQUAKE:
-		p = "FitzQuake";
+		p = "extended";
 		break;
 	case PROTOCOL_RMQ:
 		p = "RMQ";
@@ -356,7 +356,7 @@ void SV_SendServerinfo (client_t *client)
 	int				i; //johnfitz
 
 	MSG_WriteByte (&client->message, svc_print);
-	sprintf (message, "%c\nFITZQUAKE %1.2f SERVER (%i CRC)\n", 2, FITZQUAKE_VERSION, pr_crc); //johnfitz -- include fitzquake version
+	sprintf (message, "%c\n" ZERO_ENGINE_NAME " " ZERO_ENGINE_VERSION " (%i CRC)\n", 2, pr_crc);
 	MSG_WriteString (&client->message,message);
 
 	MSG_WriteByte (&client->message, svc_serverinfo);

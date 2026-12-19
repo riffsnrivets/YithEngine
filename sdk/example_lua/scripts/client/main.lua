@@ -1,4 +1,4 @@
--- Zero Engine SDK example: client HUD (pickups, ammo, token rule, campaign). It only
+-- Yith Engine SDK example: client HUD (pickups, ammo, token rule, campaign). It only
 -- draws what the server sent; it cannot change the game.
 
 local game = {}

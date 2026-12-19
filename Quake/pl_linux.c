@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 #if defined(SDL_FRAMEWORK) || defined(NO_SDL_CONFIG)
 #if defined(USE_SDL2)
 #include <SDL2/SDL.h>
@@ -92,7 +93,7 @@ char *PL_GetClipboardData (void)
 void PL_ErrorDialog (const char *errorMsg)
 {
 #if defined(USE_SDL2)
-	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Quake Error", errorMsg, NULL);
+	SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, ZERO_ENGINE_NAME " Error", errorMsg, NULL);
 #endif
 }
 

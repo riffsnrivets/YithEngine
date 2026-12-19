@@ -87,11 +87,11 @@ void PL_ErrorDialog(const char *errorMsg)
     NSString* msg = [NSString stringWithCString:errorMsg encoding:NSASCIIStringEncoding];
 #endif
 #if MAC_OS_X_VERSION_MIN_REQUIRED < 1030
-    NSRunCriticalAlertPanel (@"Quake Error", @"%@", @"OK", nil, nil, msg);
+    NSRunCriticalAlertPanel (@"Yith Engine Error", @"%@", @"OK", nil, nil, msg);
 #else
     NSAlert *alert = [[[NSAlert alloc] init] autorelease];
     alert.alertStyle = NSAlertStyleCritical;
-    alert.messageText = @"Quake Error";
+    alert.messageText = @"Yith Engine Error";
     alert.informativeText = msg;
     [alert runModal];
 #endif

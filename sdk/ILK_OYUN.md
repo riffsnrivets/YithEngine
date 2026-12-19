@@ -5,7 +5,7 @@ Sonuç: güçlü bir tabanca, yeni cephane kutusu, hızlı robot ve üç bölüm
 Kaynaklar: `sdk/example_lua/README.md`, `sdk/LUA_API.md`, `sdk/example_lua/scripts/`,
 `tools/maps/trenchbroom/KURULUM.md` ve `tools/maps/oda/`.
 
-Gerekenler: çalışan Zero Engine, Python 3, TrenchBroom, ericw-tools ve motorun
+Gerekenler: çalışan Yith Engine, Python 3, TrenchBroom, ericw-tools ve motorun
 kullanabildiği bir temel veri klasörü: `id1` (örneğin LibreQuake kurulumu) ya da
 dağıtım paketindeki `zbase`. İkisi de varsa motor `zbase` klasörünü kullanır.
 Örnek oyun temel verinin yerini almaz; QuakeC, bazı modeller ve sesler oradan gelir.
@@ -23,7 +23,7 @@ Hedefi açıkça seçmek için temel komut yerine aşağıdakini kullan; yollar�
 
 ```powershell
 $hedef = 'C:\Quake Zero'
-$motor = 'C:\Quake Zero\zero_engine\zero.exe'
+$motor = 'C:\Quake Zero\zero_engine\yith.exe'
 py -3 tools/yeni_oyun.py benim_oyunum --hedef "$hedef"
 $oyun = Join-Path $hedef 'benim_oyunum'
 ```
@@ -36,7 +36,7 @@ Beklenen: temel veri klasörü ile `benim_oyunum` yan yana; düzenleyeceğin dos
 
 ## 2. Örneği çalıştır
 
-Motorun temel dizinindeyken komut `zero.exe -game benim_oyunum` olur.
+Motorun temel dizinindeyken komut `yith.exe -game benim_oyunum` olur.
 PowerShell'de önceki değişkenlerle herhangi bir dizinden açık yol kullanabilirsin:
 
 ```powershell
@@ -137,7 +137,7 @@ Henüz haritaya koymadığın için görünmez. Sonraki adımda yerleştirip dav
 
 Kurulum: `tools/maps/trenchbroom/ZeroEngine` klasörünü
 `%APPDATA%\TrenchBroom\games` içine kopyala; TrenchBroom'u yeniden aç.
-Preferences → Games → Zero Engine → Game Path alanını `$hedef` ile aynı dizine ayarla.
+Preferences → Games → Zero Engine (motorun eski adı; ayar dosyasında böyle) → Game Path alanını `$hedef` ile aynı dizine ayarla.
 Bu profilin varsayılan oyun alt klasörü `qzero`dur; haritanın mod aramasında
 `benim_oyunum` seç. Entity tanımı olarak profildeki `zero.fgd` dosyasını kullan.
 Yeni harita açarken Zero Engine ve Standard biçimini seç.

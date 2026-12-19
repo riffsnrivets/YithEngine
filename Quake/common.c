@@ -2555,7 +2555,7 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 	// Zero: a release brings its own base data; it must not mix with an id1 next to or above it
 	if (Sys_FileType (va("%s/%s", com_basedir, ZERO_BASE_GAME)) == FS_ENT_DIRECTORY)
 		com_basegame = ZERO_BASE_GAME;
-	// Zero: zero.exe may live in a sub folder (e.g. "Quake Zero\zero_engine");
+	// Zero: yith.exe may live in a sub folder (e.g. "Quake Zero\zero_engine");
 	// with no -basedir and no id1 here, look one level up for the game data.
 	else if (!COM_CheckParm ("-basedir") && Sys_FileType (va("%s/%s", com_basedir, GAMENAME)) != FS_ENT_DIRECTORY)
 	{

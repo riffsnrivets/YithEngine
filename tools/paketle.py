@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Build the release zip of the example game and check what is in it.
 
-    py -3 tools/paketle.py                  build zero.exe, write ciktilar/zero_ornek_<version>.zip, check it
+    py -3 tools/paketle.py                  build yith.exe, write ciktilar/yith_ornek_<version>.zip, check it
     py -3 tools/paketle.py --denetle X.zip  only the checks
 
-The zip runs in an empty folder, without Quake: zero.exe and its DLLs, "zbase" (base data: the part of
+The zip runs in an empty folder, without Quake: yith.exe and its DLLs, "zbase" (base data: the part of
 LibreQuake the game needs, no maps, demos or music) and the example game in the engine's default game folder.
 Game files come from the repository (what git knows, nothing else), LibreQuake from ZERO_LIBREQUAKE (see kapi.py).
 The gate builds the zip, checks it, and starts it from a throw-away folder. Same input, same bytes.
@@ -18,6 +18,7 @@ import sys
 import zipfile
 
 import idscan
+import kimlik_check
 
 ROOT = Path(__file__).resolve().parent.parent
 QUAKE = ROOT / 'Quake'
@@ -70,7 +71,7 @@ def base_pak(librequake):
 def contents(exe, librequake):
     """{name in the zip: bytes}"""
     game = define('ZERO_DEFAULT_GAME')
-    files = {'zero.exe': exe, 'LICENSE': ROOT / 'LICENSE.txt', 'THIRD_PARTY.md': ROOT / 'THIRD_PARTY.md',
+    files = {'yith.exe': exe, 'LICENSE': ROOT / 'LICENSE.txt', 'THIRD_PARTY.md': ROOT / 'THIRD_PARTY.md',
              'OKUBENI.txt': TOOLS / 'paket/OKUBENI.txt'}
     files.update((p.name, p) for p in DLLS)
     files.update(('%s/docs/%s' % (BASE, d), librequake / 'id1/docs' / d) for d in LQ_DOCS)
@@ -118,12 +119,12 @@ def check(path):
             problems.append('%s: id modelinden türetilmiş adı' % name)
         if PISTOL_NAME.search(name) and (not own.is_file() or own.read_bytes() != sub):
             problems.append('%s: depodaki tabanca değil' % name)
-    return problems
+    return problems + kimlik_check.package(dict(all_names(data)), define('ZERO_DEFAULT_GAME'))
 
 
 def package(exe, librequake):
     """Build and check the zip; return (path, problems)."""
-    path = OUT / ('zero_ornek_%s.zip' % define('ZERO_ENGINE_VERSION'))
+    path = OUT / ('yith_ornek_%s.zip' % define('ZERO_ENGINE_VERSION'))
     write_zip(path, contents(exe, librequake))
     return path, check(path)
 

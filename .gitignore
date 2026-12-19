@@ -3,6 +3,7 @@ Quake/*.d
 Quake/*.res
 Quake/quakespasm
 Quake/zero
+Quake/yith
 .kapi/
 Quake/*.exe
 ciktilar/

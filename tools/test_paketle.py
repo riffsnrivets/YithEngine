@@ -6,6 +6,7 @@ import tempfile
 import unittest
 
 import idscan
+import kimlik_check
 import paketle
 
 PISTOL = (paketle.EXAMPLE / 'models/v_pistol.png').read_bytes()
@@ -59,6 +60,29 @@ class Check(unittest.TestCase):
     def test_pop_lmp_stays_out(self):
         self.assertTrue(paketle.LQ_SKIP.match('gfx/pop.lmp'))
         self.assertFalse(paketle.LQ_SKIP.match('gfx/palette.lmp'))
+
+    def test_name_in_texts(self):
+        """Only what a player can see counts: not licences, comments of a .cfg, or what the game folder replaces."""
+        bad = [{'OKUBENI.txt': b'needs Quake'}, {'qzero/a.lua': b'-- QuakeSpasm'}, {'OKUBENI.txt': b'start zero.exe'},
+               {'zbase/pak0.pak': paketle.make_pak({'a.cfg': b'echo LibreQuake'})}]
+        good = [{'THIRD_PARTY.md': b'Quake', 'zbase/docs/CREDITS.txt': b'Quake', 'qzero/gfx/KAYNAK.md': b'Quake'},
+                {'qzero/README.md': b'`quake.rc` starts it', 'OKUBENI.txt': b'https://github.com/x/ZeroEngine'},
+                {'zbase/pak0.pak': paketle.make_pak({'a.cfg': b'bind a b // QuakeWorld', 'quake.rc': b'echo Quake'}),
+                 'qzero/quake.rc': b'exec a.cfg'}]
+        self.assertEqual([len(self.check(f)) for f in bad], [1] * len(bad))
+        self.assertEqual([self.check(f) for f in good], [[]] * len(good))
+
+    def test_name_in_pictures(self):
+        for picture in kimlik_check.PICTURES:
+            base = {'zbase/pak0.pak': paketle.make_pak({picture: b'theirs'})}
+            self.assertEqual(len(self.check(base)), 1)
+            self.assertEqual(len(self.check({**base, 'qzero/' + picture: b'theirs'})), 1)
+            self.assertEqual(self.check({**base, 'qzero/' + picture: b'ours'}), [])
+
+    def test_name_in_source(self):
+        """Comments and includes are not literals; an escaped quote does not end one."""
+        source = '#include "quakedef.h"\n/* "Quake" */ // "Quake"\nx = \'"\'; f ("a \\" Quake");'
+        self.assertEqual(kimlik_check.literals(source), [(3, 'a \\" Quake')])
 
     def test_same_input_same_zip(self):
         with tempfile.TemporaryDirectory() as tmp:

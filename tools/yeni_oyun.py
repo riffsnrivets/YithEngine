@@ -76,7 +76,7 @@ def main(argv=None):
 
     print(f"Oyun oluşturuldu: {destination}")
     print(f"Çalıştırma klasörü: {target}")
-    print(f"zero.exe -game {args.ad}")
+    print(f"yith.exe -game {args.ad}")
     return 0
 
 

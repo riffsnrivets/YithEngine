@@ -395,7 +395,7 @@ static void Mod_LoadAliasLODs (qmodel_t *mod)
 		}
 		if (!compatible)
 		{
-			Con_Printf ("Zero: LOD disabled for %s: incompatible frames/skins in %s\n", mod->name, name);
+			Con_Printf ("Yith: LOD disabled for %s: incompatible frames/skins in %s\n", mod->name, name);
 			mod->lod[0] = mod->lod[1] = NULL;
 			break; /* one warning per parent, including subsequent cache reloads */
 		}

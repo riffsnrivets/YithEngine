@@ -3,17 +3,24 @@
 What the release zip (`tools/paketle.py`) contains that was not made for this project, and where its source is.
 The zip as a whole is distributed under the GNU General Public License, version 2 (`LICENSE`).
 
-## Engine: `zero.exe`
+## Engine: `yith.exe`
 
 | Part | Version | Licence | Source |
 |---|---|---|---|
-| This engine | see the console | GPL 2 or later | https://github.com/riffsnrivets/ZeroEngine |
+| Yith Engine | `yith.exe -version` | GPL 2 or later | https://github.com/riffsnrivets/ZeroEngine |
 | QuakeSpasm (the base of this engine; in turn FitzQuake and id Software's Quake source) | | GPL 2 or later | https://github.com/sezero/quakespasm |
 | Lua | 5.4 | MIT [1] | https://www.lua.org/ftp/ |
 | LodePNG | 20220717 | zlib [2] | https://github.com/lvandeve/lodepng |
 | miniz | | MIT [1] | https://github.com/richgel999/miniz |
 
 The engine's source code is id Software's GPL release and later work on it. No id Software game data is part of it.
+Copyright lines of the engine (also printed by `yith.exe -version`):
+
+- Copyright (C) 1996-2001 Id Software, Inc.
+- Copyright (C) 2002-2009 John Fitzgibbons and others
+- Copyright (C) 2007-2008 Kristian Duske
+- Copyright (C) 2010-2019 QuakeSpasm developers
+- Copyright (C) 2026 Yith Engine contributors
 
 ## Libraries: `*.dll`
 
@@ -50,7 +57,8 @@ Authors: `zbase/docs/CREDITS`, `zbase/docs/freedoom-docs/CREDITS`.
 
 ## Example game
 
-Maps, models, sounds and scripts were made for this project; notes on how: `KAYNAK.md` in its `models` and `sound/weapons` folders.
+Maps, models, sounds and scripts were made for this project; notes on how: `KAYNAK.md` in its `models`,
+`sound/weapons` and `gfx` folders. `gfx/help0.lmp` is made from a page and the characters of LibreQuake (BSD, 3 clauses, as above).
 
 ## Licence texts
 

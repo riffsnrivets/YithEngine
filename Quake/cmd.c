@@ -279,7 +279,8 @@ void Cmd_Exec_f (void)
 		Con_Printf ("couldn't exec %s\n",Cmd_Argv(1));
 		return;
 	}
-	Con_Printf ("execing %s\n",Cmd_Argv(1));
+	if (strcmp (Cmd_Argv(1), "quake.rc"))	// Zero: the start-up file every game has; its name is not shown
+		Con_Printf ("execing %s\n",Cmd_Argv(1));
 
 	Cbuf_InsertText (f);
 	if (f != default_cfg) {

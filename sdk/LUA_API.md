@@ -1,4 +1,4 @@
-# Zero Engine — Lua API
+# Yith Engine — Lua API
 
 ## Giriş
 

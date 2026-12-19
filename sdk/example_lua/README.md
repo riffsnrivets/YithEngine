@@ -16,7 +16,7 @@ folder and the enemy models, and prints the command that starts it. Step by step
 | `scripts/server/soldier.lua` | enemy: patrols, chases, fires bursts, hit zones |
 | `scripts/server/coins.lua` | tokens, only on maps without a `lua_exit` (`zero_test1`) |
 | `scripts/client/main.lua` | HUD and end screen; only draws what the server sends |
-| `maps/`, `models/`, `sound/` | built maps, models and sounds; where they come from: `KAYNAK.md` in the folder |
+| `maps/`, `models/`, `sound/`, `gfx/` | built maps, models, sounds, menu title and manual page; where they come from: `KAYNAK.md` in the folder |
 
 The enemy models live in `tools/iqm` (`soldier/soldier.*`, `robot.*`) and belong into `models/`.
 
@@ -27,7 +27,7 @@ The enemy models live in `tools/iqm` (`soldier/soldier.*`, `robot.*`) and belong
 - An enemy: copy `robot.lua`, change the class name in `install`, connect it in `main.lua` in the same places as `robot`,
   and count it in `enemies()` of `campaign.lua`.
 - A level: put an `info_player_start`, some `monster_*_lua` and a `lua_exit` whose `target` is the next map. Doors,
-  switches and triggers are the usual Quake entities. The two levels here are written by `tools/maps/oda/gen_oda.py`;
+  switches and triggers are the usual ones (`func_door`, `trigger_once`, ...). The two levels here are written by `tools/maps/oda/gen_oda.py`;
   TrenchBroom works as well (`tools/maps/trenchbroom`).
 
 All functions and hooks: `sdk/LUA_API.md`.

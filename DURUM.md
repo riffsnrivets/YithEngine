@@ -1,10 +1,10 @@
-# Zero Engine — durum
+# Yith Engine — durum
 
-Güncelleme: 20 Aralık 2026 (M3b bitti: Codex dalları birleşti, `pop.lmp` çıktı, palet gerekçesiyle kaldı. Emre'den bir karar bekleniyor: isim).
+Güncelleme: 20 Aralık 2026 (M3c bitti: motorun adı, simgesi ve açılış ekranı artık Yith Engine. Emre'nin göz testi bekleniyor).
 
-- **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
+- **Sürüm:** Yith Engine 1.0.0-rc (`Quake/zero.h`, `ZERO_ENGINE_VERSION`; `Windows/yith.rc` aynı sürümü yazar, kapı ikisini karşılaştırır)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
-- **Exe:** adı artık hep `zero.exe`. `kapi` yeşilse `zero_engine\zero.exe` yenilenir; bütün `.bat` kısayolları onu açar.
+- **Exe:** `yith.exe`. `kapi` yeşilse `zero_engine\yith.exe` yenilenir; `zero.exe` artık üretilmez (klasörde duran eskidir); bütün `.bat` kısayolları onu açar.
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
   Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
 
@@ -17,6 +17,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
   içeriğe bakar; ada değil).
 - Belge denetimleri: `tools/api_check.py` (`sdk/LUA_API.md` motorla aynı mı), `tools/maps/fgd_check.py` (TrenchBroom ayarı
   haritalarımızdaki bütün sınıfları tanıyor mu). Lua'ya işlev ya da haritaya sınıf ekleyen, belgeyi de günceller.
+- Kimlik denetimi: `tools/kimlik_check.py` motorun metinlerinde, örnek oyunda ve pakette görünen "Quake" ile motorun eski adını arar;
+  kapı ayrıca paketin konsol çıktısına bakar. İzinli olanlar gerekçesiyle betiğin içinde.
 - Yeni oyun denetimleri: `tools/yeni_oyun_check.py` (araç örneği eksiksiz ve güvenli kopyalıyor mu), `tools/kilavuz_check.py`
   (`sdk/ILK_OYUN.md` yalnız var olan işlevleri ve dosyaları mı anıyor).
 - Sekiz madde (`tools/oyun`): örnek oyun iki ayrı çalıştırmada menüden bitişe oynanır; yeni oyun, balta, yerden tabanca, can, ölüm,
@@ -56,10 +58,21 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Silah modelleri ve sesleri artık depoda, kaynak notlarıyla. Tabanca dokusunun kullanılmayan köşesinde Quake 2'den türemiş bir parça vardı;
   depodaki kopyada silindi. `qzero\models\v_pistol.png` eski hâliyle duruyor: dağıtılmamalı.
 
+## Kimlik (M3c)
+
+- Simge, açılış resmi, menü başlığı ve kılavuzun ilk sayfası tek betikten çıkar: `tools/kimlik/ciz.py` (harfler de çizim; yazı tipi yok).
+- Açılış ekranı exe'nin içinde (`Quake/zero_splash.c`): en çok 2 saniye, bir tuşla geçilir, `-nosplash` ile hiç çıkmaz (izler böyle koşar).
+- LibreQuake'in menü resimlerine tek tek bakıldı: ad yalnız `ttl_main` ve `help0` içinde vardı. İkisinin yerine `sdk/example_lua/gfx` geçer;
+  bu klasörü olmayan bir oyun (ör. `qzero`) temel verinin kendi başlığını gösterir.
+- id ve QuakeSpasm telif satırları `yith.exe -version` çıktısında ve `THIRD_PARTY.md` içinde.
+- Bilerek değişmeyenler: `Zero_` iç adları, `quake.rc` dosya adı (adı konsola yazılmaz), ağ protokolündeki "QUAKE" sözcüğü, TrenchBroom'daki
+  oyun adı ("Zero Engine"), LibreQuake'in kendi bölümlerinin bitiş yazıları (`progs.dat`; o bölümler pakette yok).
+- Göz testi resimleri: `zero_engine\goz_testi\m3c`.
+
 ## Paket (M3a)
 
-- Tek komut: `py -3 tools/paketle.py` → `ciktilar/zero_ornek_0.7.1.zip` (19 MB, git dışında). Kapı da aynı zip'i üretir ve sınar.
-- İçinde: `zero.exe`, gereken 9 DLL, `zbase` (LibreQuake'in haritasız, demosuz, müziksiz bölümü), `qzero` (örnek oyun), `LICENSE`,
+- Tek komut: `py -3 tools/paketle.py` → `ciktilar/yith_ornek_1.0.0-rc.zip` (19 MB, git dışında). Kapı da aynı zip'i üretir ve sınar.
+- İçinde: `yith.exe`, gereken 9 DLL, `zbase` (LibreQuake'in haritasız, demosuz, müziksiz bölümü), `qzero` (örnek oyun), `LICENSE`,
   `THIRD_PARTY.md`, `OKUBENI.txt`. Motor, yanında `zbase` klasörü varsa `id1` yerine onu kullanır (`Quake/common.c`).
 - Denetim: `idscan` artık zip'in içine de bakar ve ikinci bir liste kullanır (`tools/idscan_turetilmis.txt`: 20 türetilmiş canavar modeli,
   eski tabancanın dokusu ve `.mdl`'i). `paketle.py` aynı dosyaları adla da arar.
@@ -82,7 +95,7 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 ## LibreQuake bulguları (M1a)
 
 - Yeri: `C:\Quake Zero\librequake\v0.09-beta\full\id1` (depoda değil). Motor kod değişikliği gerekmeden açılıyor:
-  `zero.exe -basedir "C:\Quake Zero\librequake\v0.09-beta\full"`.
+  `yith.exe -basedir "C:\Quake Zero\librequake\v0.09-beta\full"`.
 - Denenenler: 7 LibreQuake haritası (`start`, `lq_e0m1`, `lq_e1m1`, `lq_e2m4`, `lq_e4m5`, `lq_end`, `lqdm1`) ve kendi haritalarımız
   (`zero_test1`, `e1m1`, `e1m2`; askerler, silahlar ve jetonlar dahil). Hepsi yüklendi ve çizildi.
 - Zararsız eksikler: 5 ses dosyası yok; `default.cfg` başka motorların komutlarını da yazdığı için konsolda "Unknown command" satırları çıkıyor.
@@ -91,11 +104,10 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 
 ## Açık kararlar
 
-- **Emre karar verecek:** motorun adı.
+- Paketteki `qzero` klasörünün adı: M3c kartında yoktu, dokunulmadı.
 - `qzero\progs` içindeki 20 `*_lod1/_lod2.mdl`, id modellerinden sadeleştirildi: dağıtılamaz. Özetleri `tools/idscan_turetilmis.txt` içinde.
 - GitHub önbelleğinde eski kayıtlar kalabilir; gerekirse GitHub desteğine silme talebi.
 
 ## Sıradaki kartlar
 
-- İsim kararından sonra motorun adı, simge, açılış ekranı, pencere başlığı ve paketteki `qzero` klasörünün adı. Menüde şimdi "LIBREQUAKE" yazıyor.
 - Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
