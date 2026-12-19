@@ -1102,7 +1102,7 @@ void Zero_SkelFlushEvents (void)
 			dl->radius = (view ? 900 : 450) + (rand () & 31);
 			dl->decay = view ? 3600 : 1800;
 			dl->die = cl.time + 0.15;
-			dl->color[0] = 0.18f; dl->color[1] = 0.145f; dl->color[2] = 0.09f;
+			dl->color[0] = 0.108f; dl->color[1] = 0.087f; dl->color[2] = 0.054f;
 		}
 	}
 }

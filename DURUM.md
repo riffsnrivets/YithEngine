@@ -1,6 +1,6 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (M2b bitti: iki bölümlük kısa oyun, Emre'nin göz testini bekliyor).
+Güncelleme: 20 Aralık 2026 (M2 kapandı: Emre'nin göz testi geçti, namlu ışığı kısıldı. Sırada M3a: paket).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
@@ -41,6 +41,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Aydınlatma (M2a-7): odalar M2a-5'teki hâlinde (Emre'nin kararı). Işık haritası motorda 16 birime sabit; daha ince harita yeni bir motor
   özelliği ister. Namlu ışığının sayıları `Quake/r_skel.c` (`Zero_SkelFlushEvents`) içinde: çok geniş yarıçap, kısık renk, sönerek biter.
   Kenar kesmesi `EF_MUZZLEFLASH` ışığından da kalktı (bütün haritaları etkiler, yalnız görüntü). Önce/sonra: `zero_engine\goz_testi\m2a7`.
+- Namlu ışığı (M2b-3): yarıçap aynı, renk %40 kısık (askerlerinki de). Üç bakışta ateş anında görüntünün ortalama parlaklığı eskiden
+  %56-74 artıyordu, şimdi %36-46. Önce/sonra: `zero_engine\goz_testi\m2b3`.
 - Lua'ya eklenenler: `engine.player_set`, `engine.changelevel`, `engine.persisted` + `game.persist`, `z_lua_reload`; ilk harita `z_startmap`.
   Ayrıntı: `sdk/LUA_API.md`.
 - Bağımsız inceleme (durum ömrü) yapıldı, 11 bulgu düzeltildi. Kalan iki küçük eksik: `.zls` dosyası silinmiş bir `oda` kaydı yüklenirse
