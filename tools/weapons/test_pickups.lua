@@ -43,6 +43,7 @@ engine={SOLID_NOT=0,SOLID_TRIGGER=1,MOVETYPE_NONE=0,
     nets[p][k]=v
     if k=="pickup" then notifications[#notifications+1]={player=p,value=v} end
   end,
+  claim_weapons=function(on) eq(on,true,"loaded games keep the weapons in Lua") end,
   centerprint=function() error("pickup must not centerprint") end,
   viewmodel=function() end,viewanim=function() end,viewanim_info=function() return nil end
 }

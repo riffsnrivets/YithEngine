@@ -122,6 +122,13 @@ static int ZL_Owned (zentity_t id)
 	return n && n <= MAX_EDICTS && zl_owned[n - 1] == id && Zero_EntFromId (id);
 }
 
+/* 0-based client slot, or -1 */
+static int ZL_PlayerSlot (edict_t *e)
+{
+	int n = NUM_FOR_EDICT (e) - 1;
+	return (n >= 0 && n < svs.maxclients && n < MAX_SCOREBOARD) ? n : -1;
+}
+
 static zentity_t ZL_CheckId (lua_State *L, int idx)
 {
 	return (zentity_t) luaL_checkinteger (L, idx);
@@ -333,6 +340,12 @@ static int L_get (lua_State *L)
 			lua_pushstring (L, buf);
 			lua_setfield (L, -2, strnames[i]);
 		}
+	if (ZL_PlayerSlot (Zero_EntFromId (id)) >= 0)
+	{
+		edict_t *e = Zero_EntFromId (id);
+		lua_pushnumber (L, e->v.armorvalue); lua_setfield (L, -2, "armor");
+		lua_pushnumber (L, e->v.armortype); lua_setfield (L, -2, "armor_type");
+	}
 	return 1;
 }
 
@@ -380,6 +393,82 @@ static int L_set (lua_State *L)
 		ZL_CheckResult (L, zl_api->WriteString (zl_ctx, id, ZSTR_TARGET, lua_tostring (L, -1)), "set target");
 	lua_pop (L, 1);
 	return 0;
+}
+
+static float ZL_PlayerNum (lua_State *L, const char *what, float v, float lo, float hi)
+{
+	if (!(v >= lo && v <= hi))	/* NaN fails too */
+		luaL_error (L, "player_set: %s must be %d..%d", what, (int) lo, (int) hi);
+	return v;
+}
+
+/* engine.player_set(player, {health, armor, armor_type, origin, angles, velocity}) -> bool.
+   Players stay QuakeC's: this writes only what a game rule needs. Everything is checked before
+   anything is written. false = the new origin is inside something solid; nothing was changed.
+   Killing goes through engine.damage, which runs the game's death rules. */
+static int L_player_set (lua_State *L)
+{
+	edict_t		*e = Zero_EntFromId (ZL_CheckId (L, 1));
+	float		health, armor, type;
+	vec3_t		org, ang, vel;
+	int		moved, turned, i;
+
+	if (!e || e->free || ZL_PlayerSlot (e) < 0)
+		return luaL_error (L, "player_set: not a player");
+	if (e->v.health <= 0 || e->v.deadflag)
+		return luaL_error (L, "player_set: the player is dead");
+	luaL_checktype (L, 2, LUA_TTABLE);
+	health = e->v.health;
+	armor = e->v.armorvalue;
+	type = e->v.armortype;
+	VectorCopy (e->v.origin, org);
+	VectorCopy (e->v.angles, ang);
+	VectorCopy (e->v.velocity, vel);
+	if (ZL_OptNum (L, 2, "health", &health))
+		ZL_PlayerNum (L, "health", health, 1, 999);
+	if (ZL_OptNum (L, 2, "armor", &armor))
+		ZL_PlayerNum (L, "armor", armor, 0, 999);
+	if (ZL_OptNum (L, 2, "armor_type", &type))
+		ZL_PlayerNum (L, "armor_type", type, 0, 1);
+	moved = lua_getfield (L, 2, "origin") != LUA_TNIL;
+	turned = lua_getfield (L, 2, "angles") != LUA_TNIL;
+	lua_pop (L, 2);
+	ZL_OptVec (L, 2, "origin", org);
+	ZL_OptVec (L, 2, "angles", ang);
+	ZL_OptVec (L, 2, "velocity", vel);
+	for (i = 0; i < 3; i++)
+		if (!isfinite (org[i]) || !isfinite (ang[i]) || !isfinite (vel[i]))
+			return luaL_error (L, "player_set: vectors must be finite");
+	if (moved && SV_Move (org, e->v.mins, e->v.maxs, org, MOVE_NORMAL, e).startsolid)
+	{
+		lua_pushboolean (L, 0);
+		return 1;
+	}
+
+	e->v.health = health;
+	if (armor <= 0)
+		type = 0;
+	else if (type <= 0)
+		type = 0.3f;	/* armour that absorbs nothing would be a trap: the weakest kind */
+	e->v.armorvalue = armor;
+	e->v.armortype = type;
+	/* the status bar's armour icon */
+	e->v.items = ((int) e->v.items & ~(IT_ARMOR1 | IT_ARMOR2 | IT_ARMOR3))
+		| (type <= 0 ? 0 : type < 0.45f ? IT_ARMOR1 : type < 0.7f ? IT_ARMOR2 : IT_ARMOR3);
+	VectorCopy (vel, e->v.velocity);
+	if (turned)
+	{
+		VectorCopy (ang, e->v.angles);
+		e->v.fixangle = 1;
+	}
+	if (moved)
+	{
+		VectorCopy (org, e->v.origin);
+		e->v.flags = (int) e->v.flags & ~FL_ONGROUND;
+		SV_LinkEdict (e, false);
+	}
+	lua_pushboolean (L, 1);
+	return 1;
 }
 
 static int L_setmodel (lua_State *L)
@@ -996,12 +1085,6 @@ typedef struct
 } zl_weapon_t;
 static zl_weapon_t	zl_wp[MAX_SCOREBOARD];
 
-static int ZL_PlayerSlot (edict_t *e)
-{
-	int n = NUM_FOR_EDICT (e) - 1;
-	return (n >= 0 && n < svs.maxclients && n < MAX_SCOREBOARD) ? n : -1;
-}
-
 int zqc_spawn_fn;
 
 void Zero_QCPlayerSpawned (void)
@@ -1442,11 +1525,88 @@ static int L_slot (lua_State *L)
 	return 1;
 }
 
+/* ---- levels ----
+   What game.persist(next) returned when the last level ended, as a Lua literal. It lives exactly as
+   long as the player's spawn parms: written by a level change, kept by "restart", cleared by "map"
+   (a new game), stored in and restored from the .zls beside a savegame. */
+static char	*zl_persist;		/* malloc'd, NULL = nothing carried over */
+static qboolean	zl_map_ending;		/* inside game.map_end */
+
+static void ZL_SetPersist (const char *literal)
+{
+	free (zl_persist);
+	zl_persist = (literal && strcmp (literal, "nil")) ? strdup (literal) : NULL;
+}
+
+void ZeroLua_NewGame (void)
+{
+	ZL_SetPersist (NULL);
+}
+
+/* pushes a function that evaluates plain data: "return " + text, text chunks only, no environment.
+   On a syntax error the message is pushed instead and false returned. */
+static qboolean ZL_LoadLiteral (lua_State *L, const char *text, const char *name)
+{
+	size_t	n = strlen (text);
+	char	*chunk = (char *) malloc (n + 8);
+	int	r;
+	if (!chunk)
+		Sys_Error ("ZL_LoadLiteral: out of memory");
+	memcpy (chunk, "return ", 7);
+	memcpy (chunk + 7, text, n + 1);
+	r = luaL_loadbufferx (L, chunk, n + 7, name, "t");
+	free (chunk);
+	if (r != LUA_OK)
+		return false;
+	lua_newtable (L);
+	lua_setupvalue (L, -2, 1);
+	return true;
+}
+
+/* engine.persisted() -> a fresh copy of what the previous level handed over, or nil */
+static int L_persisted (lua_State *L)
+{
+	if (!zl_persist)
+	{
+		lua_pushnil (L);
+		return 1;
+	}
+	if (!ZL_LoadLiteral (L, zl_persist, "=persisted"))
+		return lua_error (L);
+	lua_call (L, 0, 1);
+	return 1;
+}
+
+/* engine.changelevel(map) -> true, or false when a level change is already under way */
+static int L_changelevel (lua_State *L)
+{
+	const char *name = luaL_checkstring (L, 1), *p;
+	for (p = name; *p; p++)		/* it becomes a console command */
+		if (!((*p >= 'a' && *p <= 'z') || (*p >= 'A' && *p <= 'Z') || (*p >= '0' && *p <= '9') || *p == '_' || *p == '-'))
+			return luaL_error (L, "changelevel: bad map name '%s' (use letters, 0-9, _, -)", name);
+	if (!*name || strlen (name) > 48)
+		return luaL_error (L, "changelevel: bad map name");
+	if (zl_map_ending)
+		return luaL_error (L, "changelevel: the map is already ending");
+	if (!COM_FileExists (va ("maps/%s.bsp", name), NULL))
+		return luaL_error (L, "changelevel: there is no map '%s'", name);
+	if (svs.changelevel_issued)	/* same rule as QuakeC's changelevel */
+	{
+		lua_pushboolean (L, 0);
+		return 1;
+	}
+	svs.changelevel_issued = true;
+	Cbuf_AddText (va ("changelevel %s\n", name));
+	lua_pushboolean (L, 1);
+	return 1;
+}
+
 static const luaL_Reg zl_engine_funcs[] =
 {
 	{"log", L_log}, {"time", L_time}, {"random", L_random}, {"players", L_players},
 	{"precache_model", L_precache_model}, {"precache_sound", L_precache_sound},
 	{"spawn", L_spawn}, {"remove", L_remove}, {"owned", L_owned},
+	{"player_set", L_player_set}, {"changelevel", L_changelevel}, {"persisted", L_persisted},
 	{"get", L_get}, {"set", L_set}, {"setmodel", L_setmodel}, {"setsize", L_setsize},
 	{"think", L_think}, {"on", L_on}, {"sound", L_sound}, {"sound_at", L_sound_at}, {"centerprint", L_centerprint},
 	{"trace", L_trace}, {"find", L_find}, {"net_set", L_net_set}, {"player", L_player}, {"slot", L_slot},
@@ -1830,6 +1990,7 @@ static void ZL_CallMapHook (const char *hook)
 static zresult_t LG_MapStart (zctx_t *ctx, const zmapdesc_t *map)
 {
 	zresult_t r;
+	zl_map_ending = false;			/* an error inside map_end jumps past its reset */
 	memset (zl_net, 0, sizeof (zl_net));
 	memset (zl_caps, 0, sizeof (zl_caps));
 	q_strlcpy (zl_mapname, map->name, sizeof (zl_mapname));
@@ -1875,12 +2036,81 @@ static const char zl_serializer[] =
 	"ser(..., 0)\n"
 	"return table.concat(out)\n";
 
+/* calls game.<hook>(arg) and leaves its result on the stack as a literal; returns the literal.
+   "nil" (and nothing on the stack) when the game has no such hook, NULL when the script stopped. */
+static const char *ZL_LiteralHook (const char *hook, const char *arg)
+{
+	lua_State *L = zl.L;
+	if (!ZL_GetHook (NULL, hook))
+		return "nil";
+	if (arg)
+		lua_pushstring (L, arg);
+	if (!ZL_PCall (arg ? 1 : 0, 1))
+		return NULL;
+	if (luaL_loadbufferx (L, zl_serializer, strlen (zl_serializer), "=serializer", "t") != LUA_OK)
+		return NULL;
+	lua_insert (L, -2);
+	if (!ZL_PCall (1, 1))
+		return NULL;
+	return lua_tostring (L, -1);
+}
+
+/* host_cmd.c, "changelevel": the old level is still complete */
+void ZeroLua_LevelChange (const char *nextmap)
+{
+	const char *data;
+	if (!zl.L)
+	{
+		ZL_SetPersist (NULL);
+		return;
+	}
+	ZeroLua_ResetQuota ();
+	data = ZL_LiteralHook ("persist", nextmap);
+	if (!zl.L)
+		return;
+	ZL_SetPersist (data);
+	lua_settop (zl.L, 0);
+}
+
+/* a fresh context gets its state back: text = "<state>" or "<state> , <persisted>".
+   with_persist: the text also decides what the previous level handed over */
+static void ZL_Restore (const char *text, qboolean with_persist)
+{
+	lua_State *L = zl.L;
+	ZeroLua_ResetQuota ();
+	if (!ZL_LoadLiteral (L, text, "=savegame"))
+	{
+		ZL_Stop (va ("savegame script data is damaged: %s", lua_tostring (L, -1)));
+		return;
+	}
+	if (!ZL_PCall (0, 2))
+		return;
+	if (with_persist)
+	{
+		if (luaL_loadbufferx (L, zl_serializer, strlen (zl_serializer), "=serializer", "t") != LUA_OK)
+			return;
+		lua_insert (L, -2);
+		if (!ZL_PCall (1, 1))
+			return;
+		ZL_SetPersist (lua_tostring (L, -1));
+	}
+	lua_pop (L, 1);
+	if (ZL_GetHook (NULL, "load"))
+	{
+		lua_insert (L, -2);
+		ZL_PCall (1, 0);
+	}
+	if (zl.L)
+		lua_settop (zl.L, 0);
+	ZeroLua_ResetQuota ();
+}
+
 void ZeroLua_Save (const char *savename)
 {
 	char		path[MAX_OSPATH];
 	FILE		*f;
 	uint32_t	rng[4];
-	const char	*data = "nil";
+	const char	*data;
 	lua_State	*L = zl.L;
 
 	q_snprintf (path, sizeof (path), "%s/%s", com_gamedir, savename);
@@ -1892,17 +2122,9 @@ void ZeroLua_Save (const char *savename)
 		return;
 	}
 	ZeroLua_ResetQuota ();
-	if (ZL_GetHook (NULL, "save"))
-	{
-		if (!ZL_PCall (0, 1))
-			return;
-		if (luaL_loadbufferx (L, zl_serializer, strlen (zl_serializer), "=serializer", "t") != LUA_OK)
-			return;
-		lua_insert (L, -2);
-		if (!ZL_PCall (1, 1))
-			return;
-		data = lua_tostring (L, -1);
-	}
+	data = ZL_LiteralHook ("save", NULL);
+	if (!data)
+		return;
 	f = fopen (path, "w");
 	if (!f)
 	{
@@ -1911,7 +2133,9 @@ void ZeroLua_Save (const char *savename)
 		return;
 	}
 	Zero_GameRngGet (rng);
-	fprintf (f, "ZLS 1\nrng %u %u %u %u\n%s\n", rng[0], rng[1], rng[2], rng[3], data ? data : "nil");
+	fprintf (f, "ZLS 1\nrng %u %u %u %u\n%s\n", rng[0], rng[1], rng[2], rng[3], data);
+	if (zl_persist)
+		fprintf (f, ", %s\n", zl_persist);	/* a second value; engines before M2a read the first only */
 	fclose (f);
 	lua_settop (L, 0);
 }
@@ -1922,11 +2146,11 @@ void ZeroLua_AfterLoad (const char *savename)
 	char		*buf, *data;
 	long		len;
 	uint32_t	rng[4];
-	lua_State	*L;
 
 	zl_loading = 0;
+	ZL_SetPersist (NULL);
 	ZL_Open ();		/* fresh context: entities from before the load are gone */
-	if (!(L = zl.L))
+	if (!zl.L)
 		return;
 	q_snprintf (path, sizeof (path), "%s/%s", com_gamedir, savename);
 	COM_StripExtension (path, path, sizeof (path));
@@ -1942,41 +2166,106 @@ void ZeroLua_AfterLoad (const char *savename)
 		return;
 	}
 	Zero_GameRngSet (rng);
-	data++;
-	ZeroLua_ResetQuota ();
-	/* the data is a plain literal; it runs with an empty environment and the quota */
-	{
-		size_t n = strlen (data);
-		char *chunk = (char *) malloc (n + 8);
-		int r;
-		memcpy (chunk, "return ", 7);
-		memcpy (chunk + 7, data, n + 1);
-		r = luaL_loadbufferx (L, chunk, n + 7, "=savegame", "t");
-		free (chunk);
-		if (r != LUA_OK)
-		{
-			free (buf);
-			ZL_Stop (va ("savegame script data is damaged: %s", lua_tostring (L, -1)));
-			return;
-		}
-	}
+	ZL_Restore (data + 1, true);
 	free (buf);
-	lua_newtable (L);
-	lua_setupvalue (L, -2, 1);
-	if (!ZL_PCall (0, 1))
-		return;
-	if (ZL_GetHook (NULL, "load"))
+}
+
+/* ---- z_lua_reload: edited scripts on the running map ----
+   The same road as a savegame: game.save() in the old context, game.load(data) in the new one.
+   QuakeC's entities, the players and what the previous level handed over stay as they are. */
+
+/* every script the running context has loaded must at least compile, or the old one stays */
+static qboolean ZL_ScriptsCompile (void)
+{
+	lua_State	*L = zl.L, *T;
+	zlctx_t		c;
+	qboolean	ok = true;
+
+	memset (&c, 0, sizeof (c));
+	T = ZL_NewState (&c, zl.mem_limit);
+	if (!T)
+		return false;
+	c.tick_limit *= 10;
+	lua_getfield (L, LUA_REGISTRYINDEX, "zl_modules");
+	lua_pushnil (L);
+	lua_pushliteral (L, "main");	/* main.lua first, then every module: the key is replaced by lua_next */
+	for (;;)
 	{
-		lua_insert (L, -2);
-		ZL_PCall (1, 0);
+		lua_pushcfunction (T, L_loadscript);
+		lua_pushstring (T, va ("scripts/server/%s.lua", lua_tostring (L, -1)));
+		if (lua_pcall (T, 1, 1, 0) != LUA_OK)
+		{
+			Con_Printf ("%s\n", lua_tostring (T, -1));
+			ok = false;
+		}
+		lua_settop (T, 0);
+		lua_pop (L, 1);
+		if (!lua_next (L, -2))
+			break;
+		lua_pop (L, 1);		/* the module itself; its name is the key */
+		lua_pushvalue (L, -1);
 	}
 	lua_settop (L, 0);
+	lua_close (T);
+	return ok;
+}
+
+static void ZL_Reload_f (void)
+{
+	const char	*data;
+	char		*state;
+	qboolean	has_state, spawned[MAX_SCOREBOARD];
+	int		i;
+
+	if (cmd_source != src_command)
+		return;
+	if (!sv.active || sv.state != ss_active || !zl.L)
+	{
+		Con_Printf ("z_lua_reload: no map with server scripts is running\n");
+		return;
+	}
+	if (!ZL_ScriptsCompile ())
+	{
+		Con_Printf ("z_lua_reload: the old scripts keep running\n");
+		return;
+	}
 	ZeroLua_ResetQuota ();
+	has_state = ZL_GetHook (NULL, "save");
+	lua_settop (zl.L, 0);
+	data = ZL_LiteralHook ("save", NULL);
+	if (!data)
+		return;
+	state = strdup (data);
+
+	/* the old context's entities go; game.load makes them again */
+	for (i = svs.maxclients + 1; i < sv.num_edicts; i++)
+	{
+		edict_t *e = EDICT_NUM (i);
+		if (e->free || !ZeroLua_OwnsEdict (e))
+			continue;
+		Zero_PhysRemoveProp (e);
+		ED_Free (e);
+	}
+	for (i = 0; i < MAX_SCOREBOARD; i++)
+		spawned[i] = zl_wp[i].spawned;
+	ZL_Open ();
+	for (i = 0; i < MAX_SCOREBOARD; i++)
+		zl_wp[i].spawned = spawned[i];	/* a game.player_spawn that is still due */
+	if (has_state)
+		ZL_Restore (state, false);
+	else
+		ZL_CallMapHook ("map_start");	/* nothing to carry over: the rules start again */
+	free (state);
+	ZeroLua_ResetQuota ();
+	ZeroLuaCL_Reload ();
+	Con_Printf ("z_lua_reload: scripts reloaded%s\n", has_state ? "" : " (no game.save: rules started again)");
 }
 
 static void LG_MapEnd (zctx_t *ctx)
 {
+	zl_map_ending = true;
 	ZL_CallHook ("map_end", 0, false);
+	zl_map_ending = false;
 	ZL_Close ();
 	zl_qc.MapEnd (ctx);
 }
@@ -2150,4 +2439,5 @@ void ZeroLua_Init (void)
 	Cvar_RegisterVariable (&z_lua_mem);
 	Cmd_AddCommand ("z_lua", ZL_Info_f);
 	Cmd_AddCommand ("z_lua_selftest", ZL_SelfTest_f);
+	Cmd_AddCommand ("z_lua_reload", ZL_Reload_f);
 }

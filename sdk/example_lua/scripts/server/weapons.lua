@@ -187,6 +187,7 @@ function M.save_state()
 end
 function M.load_state(data)
   M.reset()
+  engine.claim_weapons(true) -- a loaded game has a new Lua context, and precache does not run in it
   if not data then return end
   assert(data.version == 1 or data.version == 2, "unsupported weapons save version")
   for slot, v in pairs(data.slots or {}) do

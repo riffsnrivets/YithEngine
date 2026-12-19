@@ -60,6 +60,7 @@ void		Zero_FxStyleParticles (void);	/* r_part.c: re-pick particle texture for z_
 /* server behaviour trace (zero_svtrace.c) */
 float		Zero_GameRandom (void);
 void		Zero_SvTraceFrame (void);
+void		Zero_ScriptFrame (void);	/* z_script */
 void		Zero_SvTraceInit (void);
 int		Zero_SkelNumAttachments (const entity_t *e);
 int		Zero_SkelNumHitboxes (const entity_t *e);
@@ -97,6 +98,7 @@ qboolean	Zero_PhysImpulse (struct edict_s *e, const float *impulse, const float 
 void		Zero_PhysBlast (const float *origin, float radius, float force);
 void		ZeroLuaCL_Open (void);
 void		ZeroLuaCL_Close (void);
+void		ZeroLuaCL_Reload (void);
 void		ZeroLuaCL_Draw (void);
 void		Zero_GameMapEnd (void);
 /* zero_pmove_sv.c: player movement through zero_pmove (shared with client prediction) */

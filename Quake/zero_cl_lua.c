@@ -265,6 +265,19 @@ void ZeroLuaCL_Close (void)
 	ZC_Close ();
 }
 
+/* z_lua_reload: edited client scripts, the server's values stay */
+void ZeroLuaCL_Reload (void)
+{
+	if (cls.state != ca_connected || cls.signon != SIGNONS)
+		return;
+	if (ZC_GetHook ("shutdown"))
+	{
+		ZC_ResetQuota ();
+		ZC_PCall (0);
+	}
+	ZeroLuaCL_Open ();
+}
+
 static void ZC_NetToScript (const char *key, const char *val)
 {
 	lua_State *L = zc.L;

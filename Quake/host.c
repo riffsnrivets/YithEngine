@@ -738,6 +738,7 @@ void _Host_Frame (float time)
 	IN_Commands ();
 
 // process console commands
+	Zero_ScriptFrame ();	// Zero: z_script hands its next line over
 	Cbuf_Execute ();
 
 	NET_Poll();

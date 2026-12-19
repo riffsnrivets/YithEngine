@@ -38,6 +38,16 @@ Kayıt ve yükleme sırasında ayrıca kota yenilemeleri vardır; aşağıda aç
 Tanılama konsol komutları: `z_lua`, `z_lua_cl` (durum, bellek, çağrı süreleri),
 `z_lua_selftest` (12 kum havuzu testi), `z_gameapi`, `z_gameapi_selftest`.
 
+`z_lua_reload`, düzenlenen betikleri harita açıkken yeniden yükler. Önce bütün sunucu betiklerinin
+derlendiğine bakar; derlenmeyen varsa eskiler çalışmayı sürdürür. Sonra kayıt alıp yüklemekle aynı yolu
+izler: `game.save()`, Lua varlıklarının silinmesi, yeni bağlam, `game.load(veri)`; istemci betiği de yeniden
+açılır. Oyuncular, QC varlıkları ve `engine.persisted()` değişmez. Precache çalışmaz: yeni bir model veya
+ses için haritayı yeniden açın. Save kancası yoksa kurallar `game.map_start` ile baştan başlar.
+
+`z_startmap` (varsayılan `start`), menüdeki yeni oyunun ve haritasız açılan sunucunun ilk haritasıdır.
+`z_script <dosya>`, oyun klasöründeki metni satır satır, sabit kare süresi ve sabit rastgelelikle oynatır:
+`wait <kare>`, `ingame [harita]` (oyuncu doğana kadar bekler), `key <tuş>`, diğer satırlar konsol komutudur.
+
 ## Sunucu işlevleri
 
 İmzalarda `=değer` isteğe bağlı argümanın varsayılanını, `→ yok` Lua dönüş değeri
@@ -67,6 +77,9 @@ durumları dışında yanlış argüman türü veya motorun `invalid`, `denied`,
 | `engine.owned(id) → bool` | Canlı varlık bu bağlama ait mi? Eski/silinmiş kimlikte `false`. |
 | `engine.get(id) → tablo veya nil` | Her sahibin varlığını okuyabilir; geçersiz/silinmiş kimlikte `nil`. Aşağıdaki alanların anlık kopyasını döndürür. |
 | `engine.set(id, alanlar) → yok` | Sahiplik gerekir. Aşağıdaki yazılabilir alanları günceller, varlığı dünyaya yeniden bağlar. Tanınmayan alanları yok sayar. |
+| `engine.player_set(p, alanlar) → bool` | Canlı bir oyuncunun `health` (1–999), `armor` (0–999), `armor_type` (0–1, emilen hasar oranı), `origin`, `angles`, `velocity` alanlarını yazar; verilmeyen alan değişmez. Önce hepsi denetlenir: oyuncu değilse, ölüyse, sayı sınır dışında veya sonsuzsa hata. Yeni origin katı bir şeyin içindeyse `false` döner ve hiçbir alan yazılmaz. Zırh verilip türü 0 kalırsa 0.3 yapılır. Öldürmek için `engine.damage` kullanın. |
+| `engine.changelevel(harita) → bool` | Sıradaki haritaya geçer; geçiş sunucu karesinin dışında yapılır, çağrıdan sonra betik sürer. Ad yalnız harf, rakam, `_`, `-`, en çok 48 bayt; harita yoksa hata. Geçiş zaten istenmişse `false`. `game.map_end` içinde hata. |
+| `engine.persisted() → düz veri veya nil` | Önceki bölümün `game.persist` dönüşünün yeni bir kopyası; bölümler arası taşınan veri yoksa `nil`. Bkz. [Bölümler arası veri](#bölümler-arası-veri). |
 | `engine.setmodel(id, ad) → yok` | Sahiplik ve önceden precache edilmiş model gerekir. Modeli ve model sınırlarından mins/maxs değerlerini ayarlar; ardından özel boyut için setsize çağrılabilir. |
 | `engine.setsize(id, mins, maxs) → yok` | Sahiplik gerekir; çarpışma kutusunu ayarlar. Her eksende mins ≤ maxs olmalı, NaN olamaz; aksi hata. |
 | `engine.find(sınıf, sonraki=0) → id veya nil` | Classname eşleşmesi; 0 baştan, başka kimlik onun sonraki slotundan arar. Bittiğinde `nil`; sıfır olmayan geçersiz kimlik hata. |
@@ -75,6 +88,7 @@ durumları dışında yanlış argüman türü veya motorun `invalid`, `denied`,
 `get` alanları: `id`; vektörler `origin`, `angles`, `velocity`, `mins`, `maxs`;
 sayılar `health`, `frame`, `skin`, `effects`, `solid`, `movetype`, `flags`;
 metinler `classname`, `targetname`, `target`, `model`, `netname`, `message`.
+Oyuncularda ayrıca `armor` ve `armor_type` bulunur.
 Metin okumaları 255 bayta kesilebilir; `modelindex` döndürülmez.
 
 `set` yalnız `origin`, `angles`, `velocity`, `health`, `frame`, `skin`, `effects`,
@@ -210,7 +224,7 @@ gövdeleri betik yeniden kurmalıdır.
 
 ## Sunucu kancaları
 
-Oyun tablosundaki işlev olmayan/eksik kancalar atlanır. Save ve player_input dışındaki
+Oyun tablosundaki işlev olmayan/eksik kancalar atlanır. Save, persist ve player_input dışındaki
 dönüşler kullanılmaz; classes bir alt tablodur.
 
 | Kanca | Çağrı zamanı, argümanlar ve dönüş |
@@ -223,6 +237,7 @@ dönüşler kullanılmaz; classes bir alt tablodur.
 | `game.player_leave(p)` | Bağlantı kesme olayı QC'ye iletilmeden önce. |
 | `game.player_spawn(p)` | QC PutClientInServer çalıştıktan sonraki oyuncu komutunda; ilk giriş/yeniden doğuş için. Silah sahiplenme kapalı olsa da çağrılır. Normal kayıt yükleme bu doğuş olayı değildir. |
 | `game.player_input(p, girdi) → doğruluk_değeri` | Silahlar sahiplenilmiş ve oyuncu canlıysa her oyuncu komutunda, PlayerPostThink öncesinde. Girdi `{attack,attack_pressed,impulse,dt,time}`; attack bool, attack_pressed basma kenarı, impulse tamsayı, süreler saniye. Doğru sonuç impulse'u tüketir; false/nil QC'ye bırakır. |
+| `game.persist(sıradaki_harita) → düz_veri` | Bölüm değişirken, eski harita hâlâ tamken. Dönüş sonraki bölümde `engine.persisted()` ile okunur; `nil` veya eksik kanca taşınan veriyi siler. |
 | `game.map_end()` | Harita kapanırken Lua bağlamı kapatılmadan ve QC MapEnd'den önce. |
 | `game.save() → düz_veri` | Kayıt sırasında; dönüş .zls içine serileştirilir. Kanca yoksa nil saklanır. |
 | `game.load(veri)` | Geçerli .zls okunduktan ve rastgele akışlar geri yüklendikten sonra, yeni Lua bağlamında. Lua varlıklarını ve durumunu yeniden kurar. |
@@ -292,6 +307,20 @@ engine.text(8, 8, "TOKENS " .. got, true)
    değerlerini yeniden oluşturun. Varlık kimliklerini kalıcı referans olarak saklamayın;
    oyuncular için slot/player dönüşümünü kullanın. .zls dosyasının yazmak için açılamaması
    konsola hata yazar; sonraki yazma/kapatma sonuçları ayrıca denetlenmez.
+
+### Bölümler arası veri
+
+`game.persist` verisinin ömrü oyuncunun QC `parm` değerleriyle aynıdır. Kurallar save ile ortaktır
+(yalnız düz veri).
+
+| Olay | `engine.persisted()` |
+|---|---|
+| `engine.changelevel`, QC veya konsol `changelevel` | eski bölümün persist dönüşü |
+| Ölüp `restart` | değişmez: bölüm aynı başlangıçla yeniden açılır |
+| `map`, menüden yeni oyun | `nil` |
+| Kayıt yükleme | kayıttaki değer (`.zls` içinde ikinci değer olarak durur; eski kayıtlarda `nil`) |
+
+Oyuncunun canını ve zırhını QC kendi kurallarıyla taşır; persist yalnız Lua'nın tuttuğu durum içindir.
 
 Gerçek örnekler: [sunucu main](example_lua/scripts/server/main.lua),
 [HUD](example_lua/scripts/client/main.lua), [jetonlar](example_lua/scripts/server/coins.lua),

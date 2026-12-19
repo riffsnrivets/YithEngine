@@ -858,6 +858,7 @@ static void Host_Map_f (void)
 	SCR_BeginLoadingPlaque ();
 
 	svs.serverflags = 0;			// haven't completed an episode yet
+	ZeroLua_NewGame ();			// Zero: no script data from an earlier level
 	q_strlcpy (name, Cmd_Argv(1), sizeof(name));
 	// remove (any) trailing ".bsp" from mapname -- S.A.
 	p = strrchr(name, '.');
@@ -951,6 +952,7 @@ static void Host_Changelevel_f (void)
 	key_dest = key_game;	// remove console or menu
 	SV_SaveSpawnparms ();
 	q_strlcpy (level, Cmd_Argv(1), sizeof(level));
+	ZeroLua_LevelChange (level);	// Zero: game.persist()
 	SV_SpawnServer (level);
 	// also issue an error if spawn failed -- O.S.
 	if (!sv.active)
@@ -1257,6 +1259,7 @@ static void Host_Loadgame_f (void)
 
 	CL_Disconnect_f ();
 
+	ZeroLua_NewGame ();	// Zero: what the previous level handed over comes from the .zls
 	ZeroLua_SetLoading (1);	// Zero: scripts precache but do not start the map
 	SV_SpawnServer (mapname);
 	ZeroLua_SetLoading (0);

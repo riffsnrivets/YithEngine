@@ -13,6 +13,15 @@ coming game/engine split can be proven not to change it.
 The hash covers every active edict's QuakeC fields (position, velocity, think
 times, health, frame, ...), so any change in game logic shows up at the frame it
 happens. Pair it with a cfg of scripted inputs (+forward, wait, +attack ...).
+
+  z_script <file>   plays a text file from the game folder, one line after the other, with the same
+                    fixed frame time and seeded game RNG:
+                      wait <n>      let n frames pass
+                      ingame [map]  until that map (any map) runs and the player has spawned in it
+                      key <name>    press and release a key (menus)
+                      anything else is a console command
+A cfg cannot do this: a command the game itself issues (changelevel, restart) is queued behind the
+rest of the cfg. Here only one line is handed over at a time.
 */
 
 #include "quakedef.h"
@@ -60,9 +69,132 @@ static unsigned int ZT_Hash (const byte *p, int len, unsigned int h)
 /* While recording, the world waits for the player: how many server frames run
    before the client finishes connecting depends on real time, and monsters that
    already moved in those frames made two runs differ from frame 0. */
+static char	*zt_script, *zt_line;	/* the text being played, the next line */
+static int	zt_wait, zt_stuck;
+static qboolean	zt_ingame;
+static char	zt_mapname[MAX_QPATH];	/* "ingame <map>" */
+
 qboolean Zero_SvTraceHold (void)
 {
-	return zt_file && sv.active && !svs.clients[0].spawned;
+	return (zt_file || (zt_script && !isDedicated)) && sv.active && !svs.clients[0].spawned;
+}
+
+/* fixed 50 Hz simulation, every random stream seeded */
+static void ZT_Fixed (void)
+{
+	zt_old_framerate = host_framerate.value;
+	Cvar_SetValueQuick (&host_framerate, 0.02f);
+	zt_rng = 1;
+	Zero_GameSetSessionSeed (1);	/* script streams too */
+	zt_rng_custom = true;
+}
+
+static void ZT_Free (void)
+{
+	zt_rng_custom = false;
+	Cvar_SetValueQuick (&host_framerate, zt_old_framerate);
+}
+
+static void ZT_ScriptEnd (const char *why)
+{
+	free (zt_script);
+	zt_script = zt_line = NULL;
+	ZT_Free ();
+	Con_Printf ("z_script: %s\n", why);
+}
+
+/* host.c, once per frame before the console commands run */
+void Zero_ScriptFrame (void)
+{
+	if (!zt_script)
+		return;
+	if (zt_ingame)
+	{
+		if (!sv.active || (zt_mapname[0] && strcmp (zt_mapname, sv.name))
+			|| (!isDedicated && (sv.paused || !svs.clients[0].spawned || cls.signon != SIGNONS)))
+		{
+			if (++zt_stuck > 3000)
+				ZT_ScriptEnd ("stopped, no map came up for 3000 frames");
+			return;
+		}
+		zt_ingame = false;
+	}
+	if (zt_wait > 0 && --zt_wait > 0)
+		return;
+	while (zt_script && !zt_wait && !zt_ingame)
+	{
+		char *line = zt_line, *end;
+		if (!*line)
+		{
+			ZT_ScriptEnd ("finished");
+			return;
+		}
+		end = strchr (line, '\n');
+		zt_line = end ? end + 1 : line + strlen (line);
+		if (end)
+			*end = 0;
+		while (*line == ' ' || *line == '\t')
+			line++;
+		if (!*line || !strncmp (line, "//", 2))
+			continue;
+		if (!strncmp (line, "wait ", 5))
+			zt_wait = q_max (1, atoi (line + 5));
+		else if (!strcmp (line, "ingame") || !strncmp (line, "ingame ", 7))
+		{
+			q_strlcpy (zt_mapname, line[6] ? line + 7 : "", sizeof (zt_mapname));
+			zt_ingame = true;
+			zt_stuck = 0;
+		}
+		else if (!strncmp (line, "key ", 4))
+		{
+			int key = Key_StringToKeynum (line + 4);
+			if (key < 0)
+				Con_Printf ("z_script: no key '%s'\n", line + 4);
+			else if (!isDedicated)
+			{
+				Key_Event (key, true);
+				Key_Event (key, false);
+			}
+		}
+		else
+		{
+			Cbuf_AddText (line);
+			Cbuf_AddText ("\n");
+		}
+	}
+}
+
+static void ZT_Script_f (void)
+{
+	unsigned int	path_id;
+	char		*text, *p, *q;
+
+	if (cmd_source != src_command)
+		return;
+	if (Cmd_Argc () != 2)
+	{
+		Con_Printf ("z_script <file>\n");
+		return;
+	}
+	if (zt_file || zt_script)
+	{
+		Con_Printf ("z_script: a trace or a script is already running\n");
+		return;
+	}
+	text = (char *) COM_LoadMallocFile (Cmd_Argv (1), &path_id);
+	if (!text)
+	{
+		Con_Printf ("z_script: can't read %s\n", Cmd_Argv (1));
+		return;
+	}
+	for (p = q = text; *p; p++)
+		if (*p != '\r')
+			*q++ = *p;
+	*q = 0;
+	zt_script = zt_line = text;
+	zt_wait = 0;
+	zt_ingame = false;
+	ZT_Fixed ();
 }
 
 void Zero_SvTraceFrame (void)
@@ -95,8 +227,7 @@ void Zero_SvTraceFrame (void)
 	{
 		fclose (zt_file);
 		zt_file = NULL;
-		zt_rng_custom = false;
-		Cvar_SetValueQuick (&host_framerate, zt_old_framerate);
+		ZT_Free ();
 		Con_Printf ("z_svtrace: %d frames written to traces/%s.txt\n", zt_frames, zt_name);
 	}
 }
@@ -108,6 +239,11 @@ static void ZT_Start_f (void)
 	if (Cmd_Argc () < 3)
 	{
 		Con_Printf ("z_svtrace <name> <frames>\n");
+		return;
+	}
+	if (zt_script)
+	{
+		Con_Printf ("z_svtrace: not while z_script plays\n");
 		return;
 	}
 	if (!sv.active || !sv.name[0])
@@ -128,11 +264,7 @@ static void ZT_Start_f (void)
 		return;
 	}
 	zt_frames = zt_left = CLAMP (1, atoi (Cmd_Argv (2)), 1000000);
-	zt_old_framerate = host_framerate.value;
-	Cvar_SetValueQuick (&host_framerate, 0.02f);	/* fixed 50 Hz simulation */
-	zt_rng = 1;
-	Zero_GameSetSessionSeed (1);	/* script streams too */
-	zt_rng_custom = true;
+	ZT_Fixed ();
 	/* restart the current map so every run starts from the same state */
 	Cbuf_InsertText (va ("map %s\n", sv.name));
 	Con_Printf ("z_svtrace: recording %d server frames of %s\n", zt_frames, sv.name);
@@ -182,6 +314,7 @@ static void ZT_Compare_f (void)
 void Zero_SvTraceInit (void)
 {
 	Cmd_AddCommand ("z_svtrace", ZT_Start_f);
+	Cmd_AddCommand ("z_script", ZT_Script_f);
 	Cvar_RegisterVariable (&zt_detail);
 	Cmd_AddCommand ("z_svtrace_compare", ZT_Compare_f);
 }

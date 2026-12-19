@@ -235,6 +235,8 @@ void Zero_GameRngSet (const uint32_t in[4]);
 void ZeroLua_AfterLoad (const char *savename);
 void ZeroLua_Save (const char *savename);
 void ZeroLua_SetLoading (int loading);
+void ZeroLua_NewGame (void);			/* "map": nothing is carried over */
+void ZeroLua_LevelChange (const char *nextmap);	/* "changelevel", before the old level goes */
 int  ZeroLua_OwnsEdict (struct edict_s *e);
 void ZeroLua_ClientCaps (int clientnum, int caps);
 void ZeroLua_Init (void);

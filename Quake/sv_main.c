@@ -1531,6 +1531,7 @@ void SV_SpawnServer (const char *server)
 // set up the new server
 //
 	//memset (&sv, 0, sizeof(sv));
+	Zero_GameMapEnd ();	// Zero: game.map_end sees its own map, not the emptied server
 	Host_ClearMemory ();
 
 	q_strlcpy (sv.name, server, sizeof(sv.name));
