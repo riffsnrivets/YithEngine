@@ -323,9 +323,10 @@ engine.text(8, 8, "TOKENS " .. got, true)
 
 Oyuncunun canını ve zırhını QC kendi kurallarıyla taşır; persist yalnız Lua'nın tuttuğu durum içindir.
 
+Örnek oyunun dosya düzeni ve ilk değişiklikler: [example_lua/README.md](example_lua/README.md).
 Gerçek örnekler: [sunucu main](example_lua/scripts/server/main.lua),
 [HUD](example_lua/scripts/client/main.lua), [jetonlar](example_lua/scripts/server/coins.lua),
-[soldier](example_lua/scripts/server/soldier.lua), [silahlar](example_lua/scripts/server/weapons.lua),
+[soldier](example_lua/scripts/server/soldier.lua), [robot](example_lua/scripts/server/robot.lua), [silahlar](example_lua/scripts/server/weapons.lua),
 [pickups](example_lua/scripts/server/pickups.lua). Sunucu örneği puanları oyuncu slotuyla,
 varlıkları yeniden üretmeye yetecek düz veriyle saklar ve load içinde net değerlerini tekrar yollar.
 

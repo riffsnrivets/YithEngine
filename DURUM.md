@@ -1,6 +1,6 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (M2b-1: iki bölüm büyüdü, ikinci düşman robot).
+Güncelleme: 19 Aralık 2026 (M2b bitti: iki bölümlük kısa oyun, Emre'nin göz testini bekliyor).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
@@ -30,11 +30,14 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 
 ## Örnek oyun (M2a)
 
+- Dosya düzeni ve ilk değişiklikler (SDK şablonu): `sdk/example_lua/README.md`.
 - Göz testi: `zero_engine\play_oda.bat` (LibreQuake ile; oyun klasörünü `full\oda` içine kurar).
 - Haritalar: `tools/maps/oda` (`gen_oda.py` yazar, `build_map.cmd` derler). Kurallar: `sdk/example_lua/scripts/server/campaign.lua`;
   içinde `lua_exit` olan her harita bölüm sayılır.
 - Bölümler (M2b-1): `oda1` 9 düşman, bir düğme; `oda2` 14 düşman, iki kanatta iki düğme, arena. Üreteç odaları hava kutusu olarak alır,
   duvarları kendi örer. Robot (`robot.lua`, `monster_robot_lua`): yavaş, 120 can, ışığı yanınca tek ağır atış; yana kaçılır.
+  Denge ölçüsü: kaçmayan ama iyi nişan alan test oyuncusu (`tools/oyun/bot.lua`) iki bölümü de bitirir, en düşük canı 22.
+  Dayanıklılık (19 Aralık 2026): bot iki bölümü 8 tur oynadı, yaklaşık 21 dakika oyun süresi (hızlandırılmış, `god` açık), çökme yok.
 - Aydınlatma (M2a-7): odalar M2a-5'teki hâlinde (Emre'nin kararı). Işık haritası motorda 16 birime sabit; daha ince harita yeni bir motor
   özelliği ister. Namlu ışığının sayıları `Quake/r_skel.c` (`Zero_SkelFlushEvents`) içinde: çok geniş yarıçap, kısık renk, sönerek biter.
   Kenar kesmesi `EF_MUZZLEFLASH` ışığından da kalktı (bütün haritaları etkiler, yalnız görüntü). Önce/sonra: `zero_engine\goz_testi\m2a7`.
@@ -68,4 +71,5 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 
 ## Sıradaki kartlar
 
-- Önce M2a-6 göz testi (`play_oda.bat`); sonraki kart Emre ile seçilecek. Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
+- Önce M2b göz testi: Emre `play_oda.bat` ile baştan sona oynar (namlu ışığı da orada görülür). Sonraki kart Emre ile seçilecek.
+  Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.

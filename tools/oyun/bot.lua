@@ -5,6 +5,7 @@
 local M = {}
 
 local SPEED, CLOSE = 300, 20
+local SIGHT, STAND = 1400, 450     -- fires at enemies up to SIGHT, stands still for those nearer than STAND
 local PATHS = {     -- {x, y}; push = walk against a switch for a moment; wait = until impulse 201
   oda1 = {
     {400, 0}, {784, 0}, {784, 528}, {544, 528}, {544, 784}, {400, 784}, {400, 688}, {160, 880}, {160, 784},
@@ -21,20 +22,29 @@ local PATHS = {     -- {x, y}; push = walk against a switch for a moment; wait =
 }
 local path, at, since, pushed, go
 
+-- where to aim: the chest, or the head over a crate; nil when both are covered
+local function target(player, eye, id, o)
+  for _, up in ipairs({ 34, 48 }) do
+    local p = { x = o.x, y = o.y, z = o.z + up }
+    if engine.trace(eye, p, player).ent == id then return p end
+  end
+end
+
 local function enemy(player, eye)
   local best, near
   for _, class in ipairs({ "monster_soldier_lua", "monster_robot_lua" }) do
     local id = engine.find(class)
     while id do
       local e = engine.get(id)
-      if e.health > 0 and engine.can_see(player, id) then
-        local d = (e.origin.x - eye.x) ^ 2 + (e.origin.y - eye.y) ^ 2
-        if not near or d < near then best, near = e.origin, d end
+      local p = e.health > 0 and target(player, eye, id, e.origin)
+      if p then
+        local d = math.sqrt((e.origin.x - eye.x) ^ 2 + (e.origin.y - eye.y) ^ 2)
+        if d < (near or SIGHT) then best, near = p, d end
       end
       id = engine.find(class, id)
     end
   end
-  return best
+  return best, near
 end
 
 function M.input(player, input, mapname)
@@ -43,23 +53,25 @@ function M.input(player, input, mapname)
   if input.impulse == 201 then go = true end
   if not path then return end
   local aim, e = engine.aim(player), engine.get(player)
-  local foe, step = enemy(player, aim.origin), path[at]
+  local step, foe, away = path[at], enemy(player, aim.origin)
   local vx, vy = 0, 0
   if foe then
-    local x, y, z = foe.x - aim.origin.x, foe.y - aim.origin.y, foe.z + 34 - aim.origin.z
+    local x, y, z = foe.x - aim.origin.x, foe.y - aim.origin.y, foe.z - aim.origin.z
     local d = math.sqrt(x * x + y * y + z * z)
     local yaw, pitch = math.deg(math.atan(y, x)), -math.deg(math.asin(z / d))
     local ready = (aim.forward.x * x + aim.forward.y * y + aim.forward.z * z) / d > 0.999
     engine.player_set(player, { angles = { x = pitch, y = yaw, z = 0 } })
     M.pressed = ready and not M.pressed             -- one click after the other
     input.attack, input.attack_pressed = M.pressed, M.pressed
+  end
+  if foe and away < STAND then
     since = now
   else
     local x, y = step[1] - e.origin.x, step[2] - e.origin.y
     local d = math.sqrt(x * x + y * y)
     if d > 1 then
       vx, vy = x / d * SPEED, y / d * SPEED
-      engine.player_set(player, { angles = { x = 0, y = math.deg(math.atan(y, x)), z = 0 } })
+      if not foe then engine.player_set(player, { angles = { x = 0, y = math.deg(math.atan(y, x)), z = 0 } }) end
     end
     if step.push and d < CLOSE + 12 then pushed = pushed or now end
     local done = d < CLOSE and not step.push or pushed and now - pushed > 1

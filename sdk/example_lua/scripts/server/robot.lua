@@ -14,7 +14,7 @@ local RANGE      = 600      -- fires from here, walks closer otherwise
 local LIGHT_UP   = 0.6      -- warning before the shot
 local AIM        = 0.3      -- from the fixed aim to the shot: the muzzle flash frame of "attack"
 local RELOAD     = 1.6
-local DAMAGE     = 20
+local DAMAGE     = 15
 
 local MODEL      = "models/robot.iqm"
 local SND_WAKE, SND_CHARGE, SND_FIRE = "enforcer/sight1.wav", "weapons/lstart.wav", "enforcer/enfire.wav"

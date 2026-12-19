@@ -1165,6 +1165,10 @@
 }
 {
 "classname" "item_medkit"
+"origin" "1600 768 64"
+}
+{
+"classname" "item_medkit"
 "origin" "1728 528 64"
 }
 {
@@ -1215,6 +1219,10 @@
 "origin" "1984 1136 96"
 }
 {
+"classname" "item_medkit"
+"origin" "2112 768 64"
+}
+{
 "classname" "lua_exit"
 "target" "oda2"
 "origin" "2264 768 64"
@@ -1263,37 +1271,37 @@
 }
 {
 "classname" "light"
-"light" "230"
+"light" "290"
 "_color" "1 0.95 0.84"
 "origin" "608 608 200"
 }
 {
 "classname" "light"
-"light" "230"
+"light" "290"
 "_color" "1 0.95 0.84"
 "origin" "608 928 200"
 }
 {
 "classname" "light"
-"light" "230"
+"light" "290"
 "_color" "1 0.95 0.84"
 "origin" "864 608 200"
 }
 {
 "classname" "light"
-"light" "230"
+"light" "290"
 "_color" "1 0.95 0.84"
 "origin" "864 928 200"
 }
 {
 "classname" "light"
-"light" "230"
+"light" "290"
 "_color" "1 0.95 0.84"
 "origin" "1120 608 200"
 }
 {
 "classname" "light"
-"light" "230"
+"light" "290"
 "_color" "1 0.95 0.84"
 "origin" "1120 928 200"
 }

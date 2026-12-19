@@ -1029,6 +1029,10 @@
 "origin" "256 0 32"
 }
 {
+"classname" "item_medkit"
+"origin" "384 0 0"
+}
+{
 "classname" "func_door"
 "angle" "-1"
 "speed" "160"
@@ -1405,37 +1409,37 @@
 }
 {
 "classname" "light"
-"light" "300"
+"light" "250"
 "_color" "0.6 0.75 1"
 "origin" "592 768 168"
 }
 {
 "classname" "light"
-"light" "300"
+"light" "250"
 "_color" "0.6 0.75 1"
 "origin" "592 992 168"
 }
 {
 "classname" "light"
-"light" "300"
+"light" "250"
 "_color" "0.6 0.75 1"
 "origin" "784 768 168"
 }
 {
 "classname" "light"
-"light" "300"
+"light" "250"
 "_color" "0.6 0.75 1"
 "origin" "784 992 168"
 }
 {
 "classname" "light"
-"light" "300"
+"light" "250"
 "_color" "0.6 0.75 1"
 "origin" "976 768 168"
 }
 {
 "classname" "light"
-"light" "300"
+"light" "250"
 "_color" "0.6 0.75 1"
 "origin" "976 992 168"
 }
