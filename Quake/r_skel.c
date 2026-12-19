@@ -1096,10 +1096,12 @@ void Zero_SkelFlushEvents (void)
 				VectorCopy (e->origin, org);
 			dl = CL_AllocDlight (view ? -1 : (int) (e - cl_entities));
 			VectorCopy (org, dl->origin);
-			dl->radius = 200 + (rand () & 31);
-			dl->minlight = 32;
-			dl->die = cl.time + 0.1;
-			dl->color[0] = 1; dl->color[1] = 0.8f; dl->color[2] = 0.5f;
+			/* wide, dim and fading: a small bright light with a minlight cutoff drew a
+			   hard-edged spot on the ceiling and hardly reached the walls */
+			dl->radius = (view ? 340 : 240) + (rand () & 31);
+			dl->decay = view ? 1600 : 1000;
+			dl->die = cl.time + 0.15;
+			dl->color[0] = 0.5f; dl->color[1] = 0.4f; dl->color[2] = 0.25f;
 		}
 	}
 }

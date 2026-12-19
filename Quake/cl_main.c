@@ -566,7 +566,7 @@ void CL_RelinkEntities (void)
 
 			VectorMA (dl->origin, 18, fv, dl->origin);
 			dl->radius = 200 + (rand()&31);
-			dl->minlight = 32;
+			dl->minlight = 0;	// Zero: was 32, a hard edge around the lit spot
 			dl->die = cl.time + 0.1;
 
 			//johnfitz -- assume muzzle flash accompanied by muzzle flare, which looks bad when lerped

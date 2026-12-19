@@ -4,7 +4,7 @@
 "wad" "../zero_test1/zero_test1.wad"
 "message" "Oda 2"
 "worldtype" "2"
-"_minlight" "18"
+"_minlight" "28"
 {
 ( -464 -176 -16 ) ( -464 -175 -16 ) ( -464 -176 -15 ) brick_dk 0 0 0 1 1
 ( -464 -176 -16 ) ( -464 -176 -15 ) ( -463 -176 -16 ) brick_dk 0 0 0 1 1
@@ -114,25 +114,67 @@
 }
 {
 "classname" "light"
-"light" "260"
+"light" "205"
 "_color" "0.6 0.75 1"
-"origin" "-320 0 136"
+"origin" "-368 -64 104"
 }
 {
 "classname" "light"
-"light" "260"
+"light" "205"
 "_color" "0.6 0.75 1"
-"origin" "-64 0 136"
+"origin" "-368 64 104"
 }
 {
 "classname" "light"
-"light" "260"
+"light" "205"
 "_color" "0.6 0.75 1"
-"origin" "192 0 136"
+"origin" "-208 -64 104"
 }
 {
 "classname" "light"
-"light" "260"
-"_color" "1 0.55 0.3"
-"origin" "400 0 136"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "-208 64 104"
+}
+{
+"classname" "light"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "0 -64 104"
+}
+{
+"classname" "light"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "0 64 104"
+}
+{
+"classname" "light"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "128 -64 104"
+}
+{
+"classname" "light"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "128 64 104"
+}
+{
+"classname" "light"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "272 -64 104"
+}
+{
+"classname" "light"
+"light" "205"
+"_color" "0.6 0.75 1"
+"origin" "272 64 104"
+}
+{
+"classname" "light"
+"light" "300"
+"_color" "1 0.5 0.25"
+"origin" "400 0 104"
 }
