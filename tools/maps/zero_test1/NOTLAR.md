@@ -1,6 +1,6 @@
 # Görev U — Test Haritası `zero_test1` (`NOTLAR.md`)
 
-> **K0 notu (19 Aralık 2026):** id Software dosyaları depodan çıkarıldı. Derlenmiş `zero_test1.bsp` (içinde id dokuları vardı) artık depoda değil ve `build_map.cmd` PAK0.PAK'tan doku çıkarmıyor. Harita M1a'da özgün dokularla yeniden derlenecek; o zamana kadar `qbsp` id doku adlarını bulamaz.
+> **M1a notu (19 Aralık 2026):** Harita artık yalnız kendi dokularımızı kullanır. Altı id dokusunun yerine aynı boyutta, kodla çizilen `zt_tech`, `zt_door`, `zt_plat_top`, `zt_plat_side`, `*water_zt`, `*slime_zt` geldi (`gen_textures.py`). 26 dokunun hepsi `zero_test1.wad` içinde; derlemek için `build_map.cmd` ve ericw-tools yeter. Çıktı `sdk/example_lua/maps/` klasörüne yazılır. Geometri değişmedi (834 yüzey). Aşağıdaki özgün teslim notu eski doku çıkarma adımlarını ve klasörleri anlatır.
 
 ## 1. Teslim Edilen Dosyalar ve Özet
 
@@ -27,8 +27,8 @@ Her bölüm hem **farklı duvar/zemin dokusuyla** hem de **kendine özgü ışı
 | **1** | **Başlangıç Odası + Mermi İzi Duvarı** | `setpos -160 0 24` | `0°` (+X Doğu) | Sıcak Beyaz (`1.00 0.95 0.84`) | `tile_bge` / Güneyde düz `wall_bge` pano | Başlangıç silahları (`supershotgun`, `nailgun`), cephane ve Güney duvarında (`Y=-248`) 384×128 tek dokulu mermi izi (`decal`) test panosu |
 | **2** | **Basamak Koridoru (8, 16, 18, 20, 24u)** | `setpos -200 368 24` | `90°` (+Y Kuzey) | Kehribar Sarısı (`1.00 0.78 0.32`) | `grate_flr` / `tile_ylw` (≤18) & `carpet_red` (≥20) | Quake `STEPSIZE = 18`: 8, 16, 18 birim basamaklar yürüyerek çıkılır; 20 ve 24 birim basamaklar zıplamadan çıkılmaz (hem ardışık merdiven hem `Z=0`'dan tekil bloklar) |
 | **3** | **Rampalar (30°, 45°, 50° Yan Yana)** | `setpos 180 368 24` | `90°` (+Y Kuzey) | Buz Mavisi (`0.45 0.88 1.00`) | `tile_bge` (30°), `tile_ylw` (45°), `carpet_red` (50°) | Yan yana 3 eğimli rampa: **30°** (`160×92`) ve **45°** (`128×128`, $n_z=0.7071\ge 0.7$) yürünür; **50°** (`112×134`, $n_z=0.641<0.7$) yürünmez |
-| **4** | **Su Havuzu (128 Derin) + Slime Havuzu** | `setpos 512 -224 24` | `270°` (-Y Güney) | Su/Slime Yeşili (`0.35 1.00 0.58`) | `*water0` (`256×320×128`) & `*slime0` (`96×192×64`) | 128 birim derin su havuzu (`Z=-128..0`), tüm kenarlarından su zıplaması (`CheckWaterJump`) ile çıkılabilir + su altı DSP filtresi; yanında `*slime0` havuzu |
-| **5** | **Asansör (`func_plat`) + Kapı (`func_door`)** | `setpos 656 88 24` | `90°` (+Y Kuzey) | Endüstriyel Turuncu (`1.00 0.58 0.22`) | `door02_1` kapı, `plat_top1` / `plat_side1` asansör | Girişte yatay sürgülü `func_door` (`angle 0`, `speed 160`); içeride `height 128` dikey `func_plat` (`Z=0` $\rightarrow$ `Z=128` üst balkon) — hareketli platform istemci tahmini testi |
+| **4** | **Su Havuzu (128 Derin) + Slime Havuzu** | `setpos 512 -224 24` | `270°` (-Y Güney) | Su/Slime Yeşili (`0.35 1.00 0.58`) | `*water_zt` (`256×320×128`) & `*slime_zt` (`96×192×64`) | 128 birim derin su havuzu (`Z=-128..0`), tüm kenarlarından su zıplaması (`CheckWaterJump`) ile çıkılabilir + su altı DSP filtresi; yanında `*slime_zt` havuzu |
+| **5** | **Asansör (`func_plat`) + Kapı (`func_door`)** | `setpos 656 88 24` | `90°` (+Y Kuzey) | Endüstriyel Turuncu (`1.00 0.58 0.22`) | `zt_door` kapı, `zt_plat_top` / `zt_plat_side` asansör | Girişte yatay sürgülü `func_door` (`angle 0`, `speed 160`); içeride `height 128` dikey `func_plat` (`Z=0` $\rightarrow$ `Z=128` üst balkon) — hareketli platform istemci tahmini testi |
 | **6a** | **Atış Galerisi (1024u Salon, 5 Asker, Kolonlar)** | `setpos 880 0 24` | `0°` (+X Doğu) | Taktik Kırmızı/Beyaz (`1.00 0.38 0.36`) | `asphalt` zemin, `container_b/r` siper kolonları | Tam **1024 birim** (`X=832..1856`) uzunluğunda salon; sonda oyuncuya dönük (`angle 180`) **5 adet `monster_soldier_lua`**, ara mesafelerde (`X=1152`, `X=1440`) 4 siper/görüş kesme kolonu |
 | **6b** | **Dar Ragdoll Koridoru (3 Asker Yan Yana)** | `setpos 1008 376 24` | `0°` (+X Doğu) | Taktik Kırmızı (`1.00 0.38 0.36`) | `brick_dk` duvar, `pit_conc` zemin (`112u` genişlik) | `112` birim genişliğinde dar koridorda (`X=1344, Y=344/376/408`) yan yana **3 adet `monster_soldier_lua`** — ragdoll uzuvlarının yakın duvarlara çarpması testi |
 | **7a** | **Yankı Odası 1 — Küçük Beton Oda (DSP)** | `setpos -416 -128 24` | `180°` (-X Batı) | Akustik Mor (`0.78 0.48 1.00`) | `concrete` / `concrete_dk` (`192×192×112`) | `snd_zero_dsp` **Küçük Oda (`small_room`)** ön ayarı + `ambient_comp_hum` |
@@ -44,7 +44,7 @@ Haritada `monster_soldier_lua` dışında hiçbir canavar sınıfı kullanılmam
 
 | Sınıf Adı (`classname`) | Adet | Konumlar / Açıklama |
 |---|---:|---|
-| `worldspawn` | 1 | `wad = "qzero_e1.wad;qzero_e1m2.wad;id1_tex.wad"`, `_minlight = 18` |
+| `worldspawn` | 1 | `wad = "zero_test1.wad"`, `_minlight = 18` |
 | `info_player_start` | 1 | `(-160, 0, 24)`, `angle = 0` (Bölüm 1 — Başlangıç Odası) |
 | `info_player_deathmatch` | 1 | `(-160, 64, 24)`, `angle = 0` |
 | `weapon_supershotgun` | 1 | `(-48, -64, 24)` (Bölüm 1) |
