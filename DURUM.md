@@ -1,9 +1,9 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (M2a: örnek oyun menüden bitiş ekranına kadar oynanıyor).
+Güncelleme: 19 Aralık 2026 (M2a-6: örnek oyunun aydınlatması düzeltildi, Emre'nin göz testini bekliyor).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
-- **Son yeşil commit:** `020caf4` (`kapi` yeşil)
+- **Son yeşil commit:** `96a0488` (`kapi` yeşil)
 - **Exe:** adı artık hep `zero.exe`. `kapi` yeşilse `zero_engine\zero.exe` yenilenir; bütün `.bat` kısayolları onu açar.
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
   Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
@@ -32,6 +32,9 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Göz testi: `zero_engine\play_oda.bat` (LibreQuake ile; oyun klasörünü `full\oda` içine kurar).
 - Haritalar: `tools/maps/oda` (`gen_oda.py` yazar, `build_map.cmd` derler). Kurallar: `sdk/example_lua/scripts/server/campaign.lua`;
   içinde `lua_exit` olan her harita bölüm sayılır.
+- Aydınlatma (M2a-6): lambalar `gen_oda.py` içinde, yan duvarlar boyunca iki sıra. Işık haritası motorda 16 birime sabit; daha ince harita
+  yeni bir motor özelliği ister. Namlu ışığının sayıları `Quake/r_skel.c` (`Zero_SkelFlushEvents`) içinde: geniş, sönük, sönerek biter.
+  Kenar kesmesi `EF_MUZZLEFLASH` ışığından da kalktı (bütün haritaları etkiler, yalnız görüntü). Önce/sonra görüntüleri: `zero_engine\goz_testi`.
 - Lua'ya eklenenler: `engine.player_set`, `engine.changelevel`, `engine.persisted` + `game.persist`, `z_lua_reload`; ilk harita `z_startmap`.
   Ayrıntı: `sdk/LUA_API.md`.
 - Bağımsız inceleme (durum ömrü) yapıldı, 11 bulgu düzeltildi. Kalan iki küçük eksik: `.zls` dosyası silinmiş bir `oda` kaydı yüklenirse
@@ -62,4 +65,4 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 
 ## Sıradaki kartlar
 
-- M2a bitti; sıradaki kart Emre ile seçilecek. Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
+- Önce M2a-6 göz testi (`play_oda.bat`); sonraki kart Emre ile seçilecek. Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
