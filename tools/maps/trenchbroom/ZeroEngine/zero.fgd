@@ -1,0 +1,208 @@
+// Zero Engine: public Quake entity keys and example_lua map classes.
+// Editor previews use colored bounds only. Gameplay is defined by QC / Lua.
+@BaseClass = Common
+[
+    targetname(target_source) : "Name" : ""
+    target(target_destination) : "Target" : ""
+    angle(integer) : "Yaw; moving brushes: -1 up, -2 down" : 0
+    spawnflags(flags) =
+    [
+        256 : "Not on easy" : 0
+        512 : "Not on normal" : 0
+        1024 : "Not on hard / nightmare" : 0
+        2048 : "Not in deathmatch" : 0
+    ]
+]
+
+@BaseClass = Activation
+[
+    killtarget(target_destination) : "Remove named entities on activation" : ""
+    delay(string) : "Activation delay in seconds" : "0"
+    message(string) : "Message on activation" : ""
+]
+
+@BaseClass base(Common) size(-16 -16 0, 16 16 32) color(80 180 240) = Pickup
+[
+]
+
+@BaseClass base(Pickup) = Ammo
+[
+    spawnflags(flags) =
+    [
+        1 : "Large box in QC; example_lua aliases ignore this flag" : 0
+    ]
+]
+
+@BaseClass base(Common, Activation) = Trigger
+[
+    sounds(choices) : "Activation sound" : 0 =
+    [
+        0 : "None"
+        1 : "Secret"
+        2 : "Beep"
+        3 : "Large switch"
+    ]
+]
+
+@SolidClass base(Common) = worldspawn : "World settings"
+[
+    message(string) : "Level title" : ""
+    wad(string) : "Texture WAD collections" : ""
+    worldtype(choices) : "World theme" : 0 =
+    [
+        0 : "Medieval"
+        1 : "Metal"
+        2 : "Base"
+    ]
+    sounds(integer) : "Music track" : 0
+    _minlight(integer) : "Minimum light; compiler setting" : 0
+]
+
+@PointClass base(Common) size(-16 -16 -24, 16 16 32) color(80 240 80) = info_player_start : "Single-player start"
+[
+]
+@PointClass base(Common) size(-16 -16 -24, 16 16 32) color(80 240 80) = info_player_deathmatch : "Deathmatch start"
+[
+]
+@PointClass base(Common) size(-16 -16 -24, 16 16 32) color(160 100 240) = info_teleport_destination : "Teleport destination; match targetname to the teleporter target"
+[
+]
+
+@PointClass base(Common) size(-8 -8 -8, 8 8 8) color(255 220 100) = light : "Point light; wait, delay and _color are compiler settings"
+[
+    light(integer) : "Brightness" : 300
+    style(integer) : "Light animation style; 0 steady" : 0
+    wait(string) : "Attenuation scale" : "1"
+    delay(integer) : "Falloff formula" : 0
+    _color(string) : "RGB, each component 0 to 1" : "1 1 1"
+    spawnflags(flags) = [ 1 : "Initially off; requires targetname" : 0 ]
+]
+
+@SolidClass base(Common, Activation) color(180 140 80) = func_door : "Sliding door"
+[
+    speed(integer) : "Movement speed" : 100
+    wait(string) : "Seconds before closing; -1 stays open" : "3"
+    lip(integer) : "Lip remaining at end of travel" : 8
+    dmg(integer) : "Crush damage" : 2
+    health(integer) : "Health for shoot-to-open; 0 disables" : 0
+    sounds(choices) : "Door sound" : 0 =
+    [
+        0 : "None"
+        1 : "Stone"
+        2 : "Base"
+        3 : "Stone chain"
+        4 : "Squeaky metal"
+    ]
+    spawnflags(flags) =
+    [
+        1 : "Start open" : 0
+        4 : "Do not link adjacent doors" : 0
+        8 : "Requires silver key" : 0
+        16 : "Requires gold key" : 0
+        32 : "Toggle" : 0
+    ]
+]
+
+@SolidClass base(Common) color(180 140 80) = func_plat : "Vertical platform; named platforms wait for activation"
+[
+    speed(integer) : "Movement speed" : 150
+    height(integer) : "Travel distance; 0 uses brush height minus 8" : 0
+    sounds(choices) : "Platform sound" : 2 =
+    [
+        1 : "Base"
+        2 : "Chain"
+    ]
+    spawnflags(flags) = [ 1 : "Low trigger" : 0 ]
+]
+
+@SolidClass base(Common, Activation) color(180 140 80) = func_button : "Moving button"
+[
+    speed(integer) : "Movement speed" : 40
+    wait(string) : "Seconds before returning; -1 stays pressed" : "1"
+    lip(integer) : "Lip remaining at end of travel" : 4
+    health(integer) : "Health for shoot-to-activate; 0 disables" : 0
+    sounds(choices) : "Button sound" : 0 =
+    [
+        0 : "Steam"
+        1 : "Wood"
+        2 : "Metal"
+        3 : "Large switch"
+    ]
+]
+
+@SolidClass base(Common) = func_wall : "Solid brush entity"
+[
+]
+@SolidClass base(Common) = func_illusionary : "Non-solid visual brush entity"
+[
+]
+
+@SolidClass base(Trigger) color(240 160 80) = trigger_once : "Activate targets once"
+[
+    health(integer) : "Health for shoot-to-activate; 0 uses touch" : 0
+]
+@SolidClass base(Trigger) color(240 160 80) = trigger_multiple : "Repeated activation"
+[
+    wait(string) : "Seconds between activations" : "0.2"
+    health(integer) : "Health for shoot-to-activate; 0 uses touch" : 0
+]
+@SolidClass base(Common) color(240 160 80) = trigger_changelevel : "Level exit"
+[
+    map(string) : "Next map name without extension" : ""
+    spawnflags(flags) = [ 1 : "Only change level when activated; no touch" : 0 ]
+]
+@SolidClass base(Common) color(160 100 240) = trigger_teleport : "Teleport to info_teleport_destination matching target"
+[
+    spawnflags(flags) =
+    [
+        1 : "Players only" : 0
+        2 : "Silent" : 0
+    ]
+]
+@SolidClass base(Common) color(240 80 80) = trigger_hurt : "Damaging volume"
+[
+    dmg(integer) : "Damage per touch interval" : 5
+]
+
+@PointClass base(Pickup) color(80 240 80) = item_health : "Health pickup"
+[
+    spawnflags(flags) =
+    [
+        1 : "Small health" : 0
+        2 : "Megahealth" : 0
+    ]
+]
+@PointClass base(Pickup) color(80 240 80) = item_armor1 : "Green armor"
+[
+]
+@PointClass base(Pickup) color(240 220 80) = item_armor2 : "Yellow armor"
+[
+]
+@PointClass base(Ammo) = item_shells : "Shells; example_lua legacy mode gives pistol ammo"
+[
+]
+@PointClass base(Ammo) = item_spikes : "Nails; example_lua legacy mode gives pistol ammo"
+[
+]
+@PointClass base(Pickup) = weapon_supershotgun : "Super shotgun; example_lua legacy mode gives pistol"
+[
+]
+@PointClass base(Pickup) = weapon_nailgun : "Nailgun; example_lua legacy mode gives pistol"
+[
+]
+@PointClass base(Pickup) = weapon_pistol : "Tactical pistol; requires example_lua pickups"
+[
+]
+@PointClass base(Common) size(-16 -16 -24, 16 16 32) color(240 80 80) = monster_soldier_lua : "Lua soldier; requires example_lua server scripts; health is set by Lua"
+[
+]
+
+@PointClass base(Common) size(-8 -8 -8, 8 8 8) color(120 200 220) = ambient_comp_hum : "Ambient computer hum"
+[
+]
+@PointClass base(Common) size(-8 -8 -8, 8 8 8) color(120 200 220) = ambient_drip : "Ambient dripping"
+[
+]
+@PointClass base(Common) size(-8 -8 -8, 8 8 8) color(120 200 220) = ambient_drone : "Ambient drone"
+[
+]
