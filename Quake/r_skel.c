@@ -1096,12 +1096,13 @@ void Zero_SkelFlushEvents (void)
 				VectorCopy (e->origin, org);
 			dl = CL_AllocDlight (view ? -1 : (int) (e - cl_entities));
 			VectorCopy (org, dl->origin);
-			/* wide, dim and fading: a small bright light with a minlight cutoff drew a
-			   hard-edged spot on the ceiling and hardly reached the walls */
-			dl->radius = (view ? 340 : 240) + (rand () & 31);
-			dl->decay = view ? 1600 : 1000;
+			/* very wide, dim and fading: brightness falls off linearly with the distance, so
+			   a large radius with a low colour reaches the far wall of a room without a hot
+			   spot on the ceiling above the gun. No minlight: that cutoff is a hard edge */
+			dl->radius = (view ? 900 : 450) + (rand () & 31);
+			dl->decay = view ? 3600 : 1800;
 			dl->die = cl.time + 0.15;
-			dl->color[0] = 0.5f; dl->color[1] = 0.4f; dl->color[2] = 0.25f;
+			dl->color[0] = 0.18f; dl->color[1] = 0.145f; dl->color[2] = 0.09f;
 		}
 	}
 }

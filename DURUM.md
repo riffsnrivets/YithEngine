@@ -1,6 +1,6 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (M2a-6: örnek oyunun aydınlatması düzeltildi, Emre'nin göz testini bekliyor).
+Güncelleme: 19 Aralık 2026 (M2a-7: oda aydınlatması eski hâline döndü, namlu ışığı odanın içine ulaşıyor).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
 - **Son yeşil commit:** `96a0488` (`kapi` yeşil)
@@ -32,9 +32,9 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Göz testi: `zero_engine\play_oda.bat` (LibreQuake ile; oyun klasörünü `full\oda` içine kurar).
 - Haritalar: `tools/maps/oda` (`gen_oda.py` yazar, `build_map.cmd` derler). Kurallar: `sdk/example_lua/scripts/server/campaign.lua`;
   içinde `lua_exit` olan her harita bölüm sayılır.
-- Aydınlatma (M2a-6): lambalar `gen_oda.py` içinde, yan duvarlar boyunca iki sıra. Işık haritası motorda 16 birime sabit; daha ince harita
-  yeni bir motor özelliği ister. Namlu ışığının sayıları `Quake/r_skel.c` (`Zero_SkelFlushEvents`) içinde: geniş, sönük, sönerek biter.
-  Kenar kesmesi `EF_MUZZLEFLASH` ışığından da kalktı (bütün haritaları etkiler, yalnız görüntü). Önce/sonra görüntüleri: `zero_engine\goz_testi`.
+- Aydınlatma (M2a-7): odalar M2a-5'teki hâlinde (Emre'nin kararı). Işık haritası motorda 16 birime sabit; daha ince harita yeni bir motor
+  özelliği ister. Namlu ışığının sayıları `Quake/r_skel.c` (`Zero_SkelFlushEvents`) içinde: çok geniş yarıçap, kısık renk, sönerek biter.
+  Kenar kesmesi `EF_MUZZLEFLASH` ışığından da kalktı (bütün haritaları etkiler, yalnız görüntü). Önce/sonra: `zero_engine\goz_testi\m2a7`.
 - Lua'ya eklenenler: `engine.player_set`, `engine.changelevel`, `engine.persisted` + `game.persist`, `z_lua_reload`; ilk harita `z_startmap`.
   Ayrıntı: `sdk/LUA_API.md`.
 - Bağımsız inceleme (durum ömrü) yapıldı, 11 bulgu düzeltildi. Kalan iki küçük eksik: `.zls` dosyası silinmiş bir `oda` kaydı yüklenirse

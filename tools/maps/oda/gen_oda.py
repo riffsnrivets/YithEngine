@@ -41,7 +41,7 @@ def room(title, wall, floor, ceiling, trim, brushes, entities):
     walls += [box((X1 - 16, -64, 0), (X1, -48, 112), trim), box((X1 - 16, 48, 0), (X1, 64, 112), trim),
               box((X1 - 16, -64, 112), (X1, 64, 128), trim)]
     world = '{\n"classname" "worldspawn"\n"wad" "../zero_test1/zero_test1.wad"\n"message" "%s"\n' \
-            '"worldtype" "2"\n"_minlight" "28"\n%s}\n' % (title, ''.join(walls + brushes))
+            '"worldtype" "2"\n"_minlight" "18"\n%s}\n' % (title, ''.join(walls + brushes))
     return '// Written by gen_oda.py. Game: Quake, format: Standard\n' + world + ''.join(entities)
 
 
@@ -49,14 +49,8 @@ def pillar(x, y, texture):
     return box((x - 24, y - 24, 0), (x + 24, y + 24, H), texture)
 
 
-def lamp(x, y, z, light, colour):
-    return entity('light', (x, y, z), light=str(light), _color=colour)
-
-
-def lamps(light, colour):
-    """Two rows along the side walls, well below the ceiling: one row in the middle, close under the
-    ceiling, left the corners at half the brightness of the floor."""
-    return [lamp(x, y, 104, light, colour) for x in (-368, -208, 0, 128, 272) for y in (-64, 64)]
+def lamps(colour, *xs):
+    return [entity('light', (x, 0, 136), light='260', _color=colour) for x in xs]
 
 
 ODA1 = room('Oda 1', 'concrete', 'tile_bge', 'ceil_tile', 'hazard',
@@ -67,7 +61,7 @@ ODA1 = room('Oda 1', 'concrete', 'tile_bge', 'ceil_tile', 'hazard',
              entity('weapon_pistol', (128, 0, 0)),
              entity('item_medkit', (272, 0, 0)),
              entity('lua_exit', (408, 0, 0), target='oda2'),
-             *lamps(200, '1 0.95 0.84'), lamp(400, 0, 104, 300, '0.4 1 0.5')])
+             *lamps('1 0.95 0.84', -320, -64, 192), *lamps('0.5 1 0.6', 400)])
 
 ODA2 = room('Oda 2', 'brick_dk', 'asphalt', 'ceil_tile', 'zt_door',
             [box((-32, 64, 0), (32, 160, 64), 'container_b'), box((-32, -160, 0), (32, -64, 64), 'container_r')],
@@ -75,7 +69,7 @@ ODA2 = room('Oda 2', 'brick_dk', 'asphalt', 'ceil_tile', 'zt_door',
              entity('ammo_pistol', (-256, 0, 0)),
              entity('monster_soldier_lua', (256, 0, 32), angle='180'),
              entity('lua_exit', (408, 0, 0)),                              # no target: the game ends here
-             *lamps(205, '0.6 0.75 1'), lamp(400, 0, 104, 300, '1 0.5 0.25')])
+             *lamps('0.6 0.75 1', -320, -64, 192), *lamps('1 0.55 0.3', 400)])
 
 for name, text in (('oda1', ODA1), ('oda2', ODA2)):
     (HERE / (name + '.map')).write_text(text, newline='\n')
