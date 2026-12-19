@@ -5,3 +5,5 @@ Quake/quakespasm
 Quake/*.exe
 ciktilar/
 izinler/
+__pycache__/
+*.pyc
