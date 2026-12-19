@@ -1,9 +1,9 @@
 # Zero Engine — durum
 
-Güncelleme: 19 Aralık 2026 (M1a: LibreQuake ile açılış).
+Güncelleme: 19 Aralık 2026 (Lua API belgesi ve TrenchBroom ayarı kapıda).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
-- **Son yeşil commit:** `42a3d1e` (`kapi` yeşil; GitHub'da Linux, MinGW ve motorsuz testler yeşil)
+- **Son yeşil commit:** `5c1d331` (`kapi` yeşil)
 - **Exe:** adı artık hep `zero.exe`. `kapi` yeşilse `zero_engine\zero.exe` yenilenir; bütün `.bat` kısayolları onu açar.
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
   Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
@@ -15,6 +15,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 
 - 64 bit derleme, e1m1 (1422 kare) ve e1m2 (900 kare) izi, bütün motorsuz testler, depoda id verisi taraması (`tools/idscan.py`,
   içeriğe bakar; ada değil).
+- Belge denetimleri: `tools/api_check.py` (`sdk/LUA_API.md` motorla aynı mı), `tools/maps/fgd_check.py` (TrenchBroom ayarı
+  haritalarımızdaki bütün sınıfları tanıyor mu). Lua'ya işlev ya da haritaya sınıf ekleyen, belgeyi de günceller.
 - İzler geçici klasörde koşar; `qzero` içinde hiçbir şey gizlenmez. `id1` ve `qzero\maps\e1m2` gerekir.
 - `--temiz`: baştan derler. `--motorsuz`: yalnız motorsuz testler ve id taraması (GitHub bunu koşar).
 - GitHub'da Quake paleti olmadığı için `test_zmdl_build` (14 test) orada atlanır; bu bilgisayarda koşar.
