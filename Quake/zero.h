@@ -61,6 +61,7 @@ void		Zero_FxStyleParticles (void);	/* r_part.c: re-pick particle texture for z_
 float		Zero_GameRandom (void);
 void		Zero_SvTraceFrame (void);
 void		Zero_ScriptFrame (void);	/* z_script */
+qboolean	Zero_ScriptOwnsKeys (void);
 void		Zero_SvTraceInit (void);
 int		Zero_SkelNumAttachments (const entity_t *e);
 int		Zero_SkelNumHitboxes (const entity_t *e);

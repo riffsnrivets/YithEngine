@@ -22,6 +22,7 @@ Foundation, Inc., 59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.
 */
 
 #include "quakedef.h"
+#include "zero.h"
 #include "arch_def.h"
 
 /* key up events are sent even if in console mode */
@@ -974,6 +975,8 @@ void Key_EventWithKeycode (int key, qboolean down, int keycode)
 	char	cmd[1024];
 
 	if (key < 0 || key >= MAX_KEYS)
+		return;
+	if (Zero_ScriptOwnsKeys ())	// Zero: z_script plays, its window must not react to the user's typing
 		return;
 
 // handle fullscreen toggle

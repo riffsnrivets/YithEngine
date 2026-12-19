@@ -1,0 +1,54 @@
+// The eight points, first run: menu, new game, death, axe, pistol, medkit, level 2, save, quit.
+// z_script format (Quake/zero_svtrace.c); oda1 is played along the line y = 0.
+cl_alwaysrun 0
+cl_forwardspeed 400
+wait 20
+echo ADIM menu
+key enter
+wait 5
+key enter
+ingame oda1
+echo ADIM yeni_oyun
+wait 10
+// stand behind the soldier until he wins
++forward
+wait 35
+-forward
+wait 900
+echo ADIM oldu
++attack
+wait 5
+-attack
+wait 60
+ingame oda1
+echo ADIM yeniden
+wait 40
++forward
+wait 48
+-forward
++attack
+wait 250
+-attack
+echo ADIM balta
++forward
+wait 34
+-forward
+wait 20
+echo ADIM yerden
+impulse 2
+wait 60
+echo ADIM tabanca
++forward
+wait 12
+-forward
+wait 20
+echo ADIM can
++forward
+ingame oda2
+-forward
+wait 60
+echo ADIM oda2
+save s0
+wait 10
+echo ADIM kayit
+quit

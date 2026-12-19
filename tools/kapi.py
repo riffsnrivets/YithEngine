@@ -200,6 +200,63 @@ def trace(level, cfg, baseline, data):
     return '%d kare AYNI' % len(got)
 
 
+def eight_points():
+    """Play the example game from the menu to its end screen in two runs (tools/oyun) and check card M2a's list."""
+    base, game = WORK / 'ozgur', 'oyun'
+    scripts = base / game / 'scripts'
+    shutil.copytree(ROOT / 'sdk/example_lua', base / game)
+    for f in SOLDIER:
+        shutil.copyfile(f, base / game / 'models' / f.name)
+    for side, name in (('server', 'oyun'), ('client', 'hud')):     # the real scripts, wrapped to print their state
+        (scripts / side / 'main.lua').rename(scripts / side / (name + '.lua'))
+        shutil.copyfile(TOOLS / 'oyun' / (side + '_main.lua'), scripts / side / 'main.lua')
+    part = {}       # "ADIM x" closes part x
+    for n in (1, 2):
+        log, script = base / 'qconsole.log', 'kosu%d.txt' % n
+        shutil.copyfile(TOOLS / 'oyun' / script, base / game / script)
+        log.unlink(missing_ok=True)
+        run('oyun', [EXE, '-basedir', base, '-game', game, '-window', '-nomouse', '-condebug', '+z_script', script],
+            cwd=base, timeout=TRACE_TIMEOUT, env=engine_path())
+        if not log.is_file():
+            raise Failed('günlük oluşmadı; Zero Engine zaten açıksa kapatıp yeniden dene')
+        shutil.copyfile(log, WORK / ('oyun_kosu%d.log' % n))
+        lines = []
+        for line in log.read_text('utf-8', 'replace').splitlines():
+            if line.startswith('ADIM '):
+                part[line[5:].strip()], lines = lines, []
+            else:
+                lines.append(line.strip())
+
+    def states(name):
+        found = [dict(kv.split('=') for kv in s.split()[1:]) for s in part.get(name, []) if s.startswith('DURUM ')]
+        return found or [{}]
+
+    def ends(name, **want):
+        return all(states(name)[-1].get(k) == v for k, v in want.items())
+
+    def has(name, text):
+        return any(text in s for s in part.get(name, []))
+
+    health = int(states('can')[-1].get('can', 0))
+    saved, loaded = states('oda2')[-1], states('yuklendi')
+    points = [
+        ('menüden yeni oyun', has('yeni_oyun', 'OLAY harita oda1') and ends('yeni_oyun', can='100', sahip='1', asker='1')),
+        ('1. silah düşmanı öldürür', states('balta')[0].get('asker') == '1' and ends('balta', silah='1', asker='0')),
+        ('2. silah yerden alınır, geçilir', ends('yerden', silah='1', sahip='1+2') and ends('tabanca', silah='2')),
+        ('can toplanır, HUD gösterir', int(states('tabanca')[-1].get('can', 0)) < health and has('can', 'HEALTH %d |' % health)),
+        ('ölünce yeniden başlama', int(states('oldu')[-1].get('can', 1)) <= 0 and has('yeniden', 'OLAY harita oda1')
+         and ends('yeniden', can='100', sahip='1', asker='1')),
+        ('2. bölüm, envanter korunur', has('oda2', 'OLAY harita oda2') and {**states('oda2')[0], 'asker': '0'} == states('can')[-1]),
+        ('kaydet, çık, yükle: aynı durum', saved != {} and loaded[0] == saved and states('tazelendi')[0] == loaded[-1]
+         and ends('ates', silah='2', asker='0')),
+        ('bitiş ekranı', has('son', 'THE END') and has('bastan', 'OLAY harita oda1') and ends('bastan', can='100', sahip='1')),
+    ]
+    bad = ['%d. %s' % (i, text) for i, (text, ok) in enumerate(points, 1) if not ok]
+    if bad:
+        raise Failed('%d/8, olmayan: %s (günlük: oyun_kosu1.log, oyun_kosu2.log)' % (8 - len(bad), '; '.join(bad)))
+    return '8/8 madde: menü, balta, tabanca, can, ölüm, 2. bölüm, kayıt, bitiş'
+
+
 def step(name, fn, *args):
     t = time.monotonic()
     try:
@@ -218,9 +275,9 @@ def engine_steps(clean, tests):
     except Failed as e:
         print('KALDI  oyun klasörleri: %s' % e, flush=True)
         return False
-    jobs = [tests.submit(step, 'duman zero_test1', smoke, 'duman', ['zero_test1'], 'iz_zero_test1', SOLDIERS_ON_MAP),
+    jobs = [tests.submit(step, 'duman zero_test1', smoke, 'duman', ['oda1', 'oda2', 'zero_test1'], 'iz_zero_test1', SOLDIERS_ON_MAP),
             tests.submit(step, 'duman LibreQuake', smoke, 'duman_lq', maps)]
-    ok = all([step('iz ' + t[0], trace, *t) for t in TRACES])
+    ok = all([step('sekiz madde', eight_points)] + [step('iz ' + t[0], trace, *t) for t in TRACES])
     return all([j.result() for j in jobs]) and ok
 
 

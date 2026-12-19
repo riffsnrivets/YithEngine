@@ -872,6 +872,15 @@ function soldier.find_map_spots(start_origin, start_yaw, max_count)
   return out
 end
 
+-- Soldiers still standing
+function soldier.alive()
+  local n = 0
+  for id, s in pairs(soldiers) do
+    if s.state ~= "dead" and engine.get(id) then n = n + 1 end
+  end
+  return n
+end
+
 -- Serialize live soldiers for savegame
 function soldier.save_state()
   local list = {}

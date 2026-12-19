@@ -1,0 +1,87 @@
+// The eight points, second run (a new process): load from the menu, reload the scripts, pistol, exit, end screen.
+cl_alwaysrun 0
+cl_forwardspeed 400
+wait 20
+echo ADIM yukle
+key enter
+wait 5
+key downarrow
+key enter
+wait 5
+key enter
+ingame oda2
+wait 40
+echo ADIM yuklendi
+z_lua_reload
+wait 40
+echo ADIM tazelendi
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
++attack
+wait 4
+-attack
+wait 16
+echo ADIM ates
++forward
+wait 150
+-forward
+wait 80
+echo ADIM son
++attack
+wait 5
+-attack
+wait 60
+ingame oda1
+wait 30
+echo ADIM bastan
+quit

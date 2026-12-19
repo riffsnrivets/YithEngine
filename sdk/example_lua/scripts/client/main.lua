@@ -1,5 +1,5 @@
--- Zero Engine SDK example: client HUD for the token rule. It only draws what
--- the server sent ("tokens", "tokens_total"); it cannot change the game.
+-- Zero Engine SDK example: client HUD (pickups, ammo, token rule, campaign). It only
+-- draws what the server sent; it cannot change the game.
 
 local game = {}
 local flash_until = 0
@@ -20,7 +20,31 @@ function game.net(key, value)
   end
 end
 
+local function centered(w, y, text, gold)
+  engine.text((w - #text * 8) // 2, y, text, gold)
+end
+
+local function box(x, y, text, gold)
+  engine.fill(x - 3, y - 3, #text * 8 + 6, 14, 0, 0.55)
+  engine.text(x, y, text, gold)
+end
+
 function game.draw(w, h, time)
+  if engine.net("the_end") == "1" then
+    engine.fill(0, 0, w, h, 0, 0.85)
+    engine.fill(w // 2 - 80, h // 2 - 34, 160, 1, 254, 1)
+    centered(w, h // 2 - 24, "THE END", true)
+    centered(w, h // 2 - 6, "You made it through both rooms.")
+    centered(w, h // 2 + 14, "FIRE: play again   ESC: menu")
+    engine.fill(w // 2 - 80, h // 2 + 30, 160, 1, 254, 1)
+    return
+  end
+  if engine.net("campaign") == "1" then
+    local health = math.max(0, engine.stat("health"))
+    box(8, math.max(4, h - 60), ("HEALTH %d"):format(health), health <= 25)
+    local goal = engine.net("goal") or ""
+    box(w - #goal * 8 - 8, 8, goal, goal:sub(1, 2) == "GO")
+  end
   if pickup ~= "" and time < pickup_until then
     local y = math.max(4, h - 40)
     engine.fill(5, y - 3, #pickup * 8 + 6, 14, 0, 0.55)

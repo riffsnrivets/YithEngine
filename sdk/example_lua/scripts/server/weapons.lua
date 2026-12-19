@@ -37,19 +37,34 @@ function M.precache()
   end
   engine.claim_weapons(true)
 end
-function M.reset() M.players = {} end
+function M.reset() M.players, M.initial, M.carried = {}, {true, true}, {} end
+M.reset()
+-- map_start: which slots a new player owns (the last one is in hand), default axe and pistol
+function M.start_with(slots)
+  M.initial = {}
+  for _, slot in ipairs(slots) do M.initial[slot] = true end
+end
+-- map_start: the previous level's save_state; its players keep their weapons when they join
+function M.carry(state) M.carried = state and state.slots or {} end
 function M.join(p)
   if M.players[p] then return end
-  local s = { selected = 2, phase = "draw", clock = engine.time(), ammo = {}, owned = {}, swing = 0 }
+  local s = { phase = "draw", clock = engine.time(), ammo = {}, owned = {}, swing = 0 }
+  local old = M.carried[engine.slot(p) or 0]
   for slot = 1, 9 do
     local d = M.definitions[slot]
     if d then
-      local initial = slot == 1 or slot == 2
-      s.owned[slot] = initial or nil
+      local initial = M.initial[slot]
+      s.owned[slot] = initial
+      if initial then s.selected = slot end
       s.ammo[slot] = {clip = d.magazine and (initial and d.magazine or 0),
         reserve = d.magazine and (initial and d.reserve or 0)}
+      if old and old.ammo[slot] then
+        s.owned[slot] = old.owned[slot]
+        s.ammo[slot] = {clip = old.ammo[slot].clip, reserve = old.ammo[slot].reserve}
+      end
     end
   end
+  if old and M.definitions[old.selected] and s.owned[old.selected] then s.selected = old.selected end
   M.players[p] = s
   engine.viewmodel(p, M.definitions[s.selected].model)
   enter(p, s, "draw", s.clock)

@@ -9,8 +9,11 @@ M.definitions = {
   ammo_pistol = {kind="ammo", slot=2, amount=12, label="Pistol ammo", respawn=20,
     model="models/ammo_pistol.iqm", fallback="maps/b_shell0.bsp"},
   ammo_pistol_big = {kind="ammo", slot=2, amount=36, label="Pistol ammo", respawn=20,
-    model="models/ammo_pistol_big.iqm", fallback="maps/b_shell1.bsp"}
+    model="models/ammo_pistol_big.iqm", fallback="maps/b_shell1.bsp"},
+  item_medkit = {kind="health", amount=25, label="Medkit", respawn=20, on_demand=true,
+    sound="items/health1.wav", model="models/medkit.iqm", fallback="maps/b_bh25.bsp"}
 }
+local FULL_HEALTH = 100
 M.aliases = {
   weapon_shotgun="weapon_pistol", weapon_supershotgun="weapon_pistol",
   weapon_nailgun="weapon_pistol", weapon_supernailgun="weapon_pistol",
@@ -29,7 +32,15 @@ local function resolve(class)
 end
 local function model(d) return M.custom_models and d.model or d.fallback end
 function M.precache()
-  for _,k in ipairs(keys(M.definitions)) do engine.precache_model(model(M.definitions[k])) end
+  local placed={}
+  for _,v in ipairs(M.pending) do placed[v.class]=true end
+  for _,k in ipairs(keys(M.definitions)) do
+    local d=M.definitions[k]
+    if not d.on_demand or placed[k] then -- on_demand: only on maps that hold one
+      engine.precache_model(model(d))
+      if d.sound then engine.precache_sound(d.sound) end
+    end
+  end
   engine.precache_sound(sound)
 end
 local think
@@ -52,7 +63,10 @@ local function touch(self, player)
       or not engine.slot(player) then return end
   local d=M.definitions[item.kind]
   local new, amount
-  if d.kind=="weapon" then new,amount=weapons.give_weapon(player,d.slot)
+  if d.kind=="health" then
+    amount=math.max(0,math.min(d.amount,FULL_HEALTH-p.health))
+    if amount>0 then engine.player_set(player,{health=p.health+amount}) end
+  elseif d.kind=="weapon" then new,amount=weapons.give_weapon(player,d.slot)
   else amount=weapons.give_ammo(player,d.slot,d.amount) end
   if not new and amount==0 then return end
   -- Consume before any relink/sound/net callback, preventing double collection.
@@ -65,9 +79,9 @@ local function touch(self, player)
     M.items[self]=nil
     engine.remove(self)
   end
-  engine.sound(player,3,sound,1,1)
+  engine.sound(player,3,d.sound or sound,1,1)
   -- Report the amount actually accepted when reserve was almost full.
-  local label=d.kind=="ammo" and ("%s +%d"):format(d.label,amount) or d.label
+  local label=d.kind~="weapon" and ("%s +%d"):format(d.label,amount) or d.label
   -- net_set suppresses identical values in 0.6.3; force a new event for duplicates.
   engine.net_set(player,"pickup","")
   engine.net_set(player,"pickup",label)

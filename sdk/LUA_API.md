@@ -46,7 +46,8 @@ ses için haritayı yeniden açın. Save kancası yoksa kurallar `game.map_start
 
 `z_startmap` (varsayılan `start`), menüdeki yeni oyunun ve haritasız açılan sunucunun ilk haritasıdır.
 `z_script <dosya>`, oyun klasöründeki metni satır satır, sabit kare süresi ve sabit rastgelelikle oynatır:
-`wait <kare>`, `ingame [harita]` (oyuncu doğana kadar bekler), `key <tuş>`, diğer satırlar konsol komutudur.
+`wait <kare>`, `ingame [harita]` (oyuncu doğana kadar bekler; 1000 karede olmazsa oyun kapanır),
+`key <tuş>`, diğer satırlar konsol komutudur. Oynarken gerçek tuşlar yok sayılır.
 
 ## Sunucu işlevleri
 

@@ -17,8 +17,9 @@ happens. Pair it with a cfg of scripted inputs (+forward, wait, +attack ...).
   z_script <file>   plays a text file from the game folder, one line after the other, with the same
                     fixed frame time and seeded game RNG:
                       wait <n>      let n frames pass
-                      ingame [map]  until that map (any map) runs and the player has spawned in it
-                      key <name>    press and release a key (menus)
+                      ingame [map]  until that map (any map) runs and the player has spawned in it;
+                                    the game quits if that takes more than 1000 frames
+                      key <name>    press and release a key (menus); real keys are ignored meanwhile
                       anything else is a console command
 A cfg cannot do this: a command the game itself issues (changelevel, restart) is queued behind the
 rest of the cfg. Here only one line is handed over at a time.
@@ -71,7 +72,7 @@ static unsigned int ZT_Hash (const byte *p, int len, unsigned int h)
    already moved in those frames made two runs differ from frame 0. */
 static char	*zt_script, *zt_line;	/* the text being played, the next line */
 static int	zt_wait, zt_stuck;
-static qboolean	zt_ingame;
+static qboolean	zt_ingame, zt_key;
 static char	zt_mapname[MAX_QPATH];	/* "ingame <map>" */
 
 qboolean Zero_SvTraceHold (void)
@@ -103,6 +104,12 @@ static void ZT_ScriptEnd (const char *why)
 	Con_Printf ("z_script: %s\n", why);
 }
 
+/* keys.c: while a script plays, real key presses are dropped */
+qboolean Zero_ScriptOwnsKeys (void)
+{
+	return zt_script && !zt_key;
+}
+
 /* host.c, once per frame before the console commands run */
 void Zero_ScriptFrame (void)
 {
@@ -113,8 +120,11 @@ void Zero_ScriptFrame (void)
 		if (!sv.active || (zt_mapname[0] && strcmp (zt_mapname, sv.name))
 			|| (!isDedicated && (sv.paused || !svs.clients[0].spawned || cls.signon != SIGNONS)))
 		{
-			if (++zt_stuck > 3000)
-				ZT_ScriptEnd ("stopped, no map came up for 3000 frames");
+			if (++zt_stuck > 1000)
+			{	/* nobody is there to close the game */
+				ZT_ScriptEnd ("stopped, the map did not come up in 1000 frames");
+				Cbuf_AddText ("quit\n");
+			}
 			return;
 		}
 		zt_ingame = false;
@@ -152,8 +162,10 @@ void Zero_ScriptFrame (void)
 				Con_Printf ("z_script: no key '%s'\n", line + 4);
 			else if (!isDedicated)
 			{
+				zt_key = true;
 				Key_Event (key, true);
 				Key_Event (key, false);
+				zt_key = false;
 			}
 		}
 		else

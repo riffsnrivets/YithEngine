@@ -8,9 +8,11 @@ local soldier = require("soldier")
 
 local weapons = require("weapons")
 local pickups = require("pickups")
+local campaign = require("campaign")
 local game = { classes = {} }
 -- Set legacy=false before map parsing to leave stock QC weapon/ammo classes alone.
 pickups.install(game.classes, {legacy=true, custom_models=false})
+campaign.install(game.classes)
 local score = {}          -- player id -> points
 local total = 0
 local tokens = {}         -- live token id -> {x, y, z}
@@ -51,6 +53,10 @@ function game.map_start(mapname)
   local from_map = placed
   placed = {}
   for _, id in ipairs(from_map) do soldier.make(id) end
+  if campaign.map_start(mapname) then
+    print(("lua: campaign level %s, %d soldiers"):format(mapname, #from_map))
+    return
+  end
   local start = engine.find("info_player_start")
   if not start then return end
   local start_ent = engine.get(start)
@@ -114,6 +120,7 @@ function game.save()
     left     = left,
     slots    = slots,
     soldiers = soldier.save_state(),
+    campaign = campaign.save_state(),
     weapons = weapons.save_state(),
     pickups = pickups.save_state()
   }
@@ -130,6 +137,7 @@ function game.load(data)
   soldier.load_state(data.soldiers)
   weapons.load_state(data.weapons)
   pickups.load_state(data.pickups)
+  campaign.load_state(data.campaign)
   engine.net_set(0, "tokens_total", total)
 end
 
@@ -146,7 +154,13 @@ end
 
 game.classes.lua_soldier = game.classes.monster_soldier_lua
 
+-- what the next level gets, read there with engine.persisted()
+function game.persist(nextmap)
+  return campaign.persist()
+end
+
 function game.player_input(player, input)
+  campaign.player_input(input)
   weapons.player_input(player, input)
   local n = input.impulse or 0
   -- 0.6.3 forwards unconsumed impulses to QC. Keep weapon selection in Lua,
@@ -157,6 +171,7 @@ end
 
 function game.player_spawn(player)
   weapons.player_spawn(player)
+  campaign.player_spawn(player)
 end
 
 return game

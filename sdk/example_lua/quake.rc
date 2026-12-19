@@ -1,0 +1,7 @@
+// Zero Engine SDK example: started instead of the demo loop of id1.
+exec default.cfg
+exec config.cfg
+exec autoexec.cfg
+z_startmap oda1
+menu_main
+stuffcmds
