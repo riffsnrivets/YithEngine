@@ -5,7 +5,7 @@ Güncelleme: 19 Aralık 2026 (K0 lisans temizliği).
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
 - **Son yeşil commit:** `9ff6689` (kapı geçti: 64 bit derleme, e1m1 1422 kare ve e1m2 900 kare iz AYNI, motorsuz testler)
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
-  Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`.
+  Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
 
 ## Kapı (şimdilik elle; S0'da tek komut olacak)
 
@@ -22,7 +22,6 @@ Güncelleme: 19 Aralık 2026 (K0 lisans temizliği).
 
 - `zero_test1` haritası id dokusu adlarını kullanıyor; M1a'da özgün dokularla yeniden derlenecek.
 - GitHub önbelleğinde eski kayıtlar kalabilir; gerekirse GitHub desteğine silme talebi.
-- `mg1` klasörü (satın alınmış ek) silinsin mi: Emre'nin kararı.
 
 ## Sıradaki kartlar
 
