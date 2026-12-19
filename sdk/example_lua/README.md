@@ -1,7 +1,8 @@
 # example_lua: a small game as a starting point
 
 Two levels, two weapons, two enemies, an end screen. Every rule is a Lua file you can read and change; the engine
-is not touched. Copy this folder next to `id1`, rename it, start with `-game <name>`.
+is not touched. To start your own game from it, run `py -3 tools/yeni_oyun.py <name>` in the repository: it copies this
+folder and the enemy models, and prints the command that starts it. Step by step, in Turkish: `sdk/ILK_OYUN.md`.
 
 | File | What it does |
 |---|---|

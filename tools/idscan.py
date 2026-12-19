@@ -18,7 +18,8 @@ pixels of every texture embedded in an id map (name-independent, so a
 renamed texture is still found). What is scanned: plain files, .pak
 entries, .zip entries, WAD2 lumps and textures embedded in .bsp files,
 recursively. A scan also uses idscan_turetilmis.txt: files made from id data
-by us (simplified models), which must not be released either.
+by us (simplified models), which must not be released either. The one id file
+a release may contain is in idscan_istisna.txt, which only paketle.py reads.
 """
 import argparse
 import hashlib

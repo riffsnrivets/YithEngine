@@ -1,0 +1,9 @@
+# Files a release may contain although they are byte for byte the same as an id file. Only tools/paketle.py reads
+# this list; the repository scan (idscan.py) has no exceptions. A new entry needs Emre's decision.
+# First line as in the other lists (kind sha256 file), the reasons below it as comments.
+file 6b20b5bc4ea965ef1852b05670d043ca16148a0ecad4e63028121c8aebc268fe gfx/palette.lmp
+#   source:   LibreQuake 0.09-beta, id1 paks, unchanged (https://github.com/lavenderdotpet/LibreQuake)
+#   licence:  LibreQuake's general licence, BSD 3 clauses (zbase/docs/COPYING); it has no separate note on this file
+#   reason:   768 bytes, the table of the 256 colours every 8 bit texture, model skin and picture of LibreQuake is
+#             stored in. Another palette would mean converting all of them, with changed colours.
+#   decision: Emre, 20 December 2026: the palette stays, gfx/pop.lmp goes

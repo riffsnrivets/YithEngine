@@ -75,6 +75,7 @@ interface from being ambiguous.
 #define	CVAR_CALLBACK		(1U << 16)	// var has a callback
 
 
+struct cvar_s;
 typedef void (*cvarcallback_t) (struct cvar_s *);
 
 typedef struct cvar_s

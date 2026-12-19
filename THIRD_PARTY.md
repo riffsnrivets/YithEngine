@@ -33,12 +33,18 @@ Unmodified builds, as shipped with QuakeSpasm.
 ## Base data: `zbase`
 
 `zbase/pak0.pak` is a part of LibreQuake 0.09-beta (https://github.com/lavenderdotpet/LibreQuake): its two paks in one,
-without maps, demos, music and the files for other engines. The files themselves are unchanged.
+without maps, demos, music, `gfx/pop.lmp` and the files for other engines. The files themselves are unchanged.
 
 | Part | Licence |
 |---|---|
 | models, textures, sounds, menu pictures | BSD, 3 clauses: `zbase/docs/COPYING`; parts from Freedoom: `zbase/docs/freedoom-docs/COPYING.adoc` |
-| `progs.dat` (game code; source in `qcsrc` of the LibreQuake repository), `gfx/pop.lmp` | GPL 2: `zbase/docs/misc-docs` |
+| `gfx/palette.lmp` | as above, BSD, 3 clauses; see the note below |
+| `progs.dat` (game code; source in `qcsrc` of the LibreQuake repository) | GPL 2: `zbase/docs/misc-docs` |
+
+`gfx/palette.lmp` is byte for byte the same as the palette of Quake. It is a table of 256 colours (768 bytes) in which every
+8 bit texture, model skin and picture of LibreQuake is stored; another palette would mean converting all of them, with changed
+colours. It is taken from LibreQuake unchanged, under LibreQuake's general licence; LibreQuake has no separate note on this file.
+It is the only file in this zip that is the same as a Quake data file (`tools/idscan_istisna.txt` in the source repository).
 
 Authors: `zbase/docs/CREDITS`, `zbase/docs/freedoom-docs/CREDITS`.
 

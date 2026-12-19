@@ -1,6 +1,6 @@
 # Zero Engine — durum
 
-Güncelleme: 20 Aralık 2026 (M2 kapandı; M3a bitti: paket ve temiz kurulum. Emre'den iki karar bekleniyor: isim, iki LibreQuake dosyası).
+Güncelleme: 20 Aralık 2026 (M3b bitti: Codex dalları birleşti, `pop.lmp` çıktı, palet gerekçesiyle kaldı. Emre'den bir karar bekleniyor: isim).
 
 - **Sürüm:** 0.7.1 (`Quake/zero.h`, `ZERO_ENGINE_VERSION`)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
@@ -17,6 +17,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
   içeriğe bakar; ada değil).
 - Belge denetimleri: `tools/api_check.py` (`sdk/LUA_API.md` motorla aynı mı), `tools/maps/fgd_check.py` (TrenchBroom ayarı
   haritalarımızdaki bütün sınıfları tanıyor mu). Lua'ya işlev ya da haritaya sınıf ekleyen, belgeyi de günceller.
+- Yeni oyun denetimleri: `tools/yeni_oyun_check.py` (araç örneği eksiksiz ve güvenli kopyalıyor mu), `tools/kilavuz_check.py`
+  (`sdk/ILK_OYUN.md` yalnız var olan işlevleri ve dosyaları mı anıyor).
 - Sekiz madde (`tools/oyun`): örnek oyun iki ayrı çalıştırmada menüden bitişe oynanır; yeni oyun, balta, yerden tabanca, can, ölüm,
   iki bölümün bütünü, kaydet/yükle, bitiş ekranı. Menü ve ilk oda gerçek tuşlarla, geri kalanı `bot.lua` ile. Harita, düşman veya silah
   değişirse `kosu1.txt` / `kosu2.txt` süreleri ve `bot.lua` içindeki yol da değişebilir.
@@ -32,6 +34,9 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 ## Örnek oyun (M2a)
 
 - Dosya düzeni ve ilk değişiklikler (SDK şablonu): `sdk/example_lua/README.md`.
+- Yeni oyun: `py -3 tools/yeni_oyun.py <ad>`; adım adım kılavuz `sdk/ILK_OYUN.md`. Kılavuz 20 Aralık 2026'da açılmış paketin üstünde
+  bir betikle baştan izlendi: oda derlendi, menüden açıldı; kayıt, yükleme ve `z_lua_reload` sonrası her şey yerindeydi.
+  Elle denenmeyenler: TrenchBroom'da çizim ve 7. adımdaki oynanış. Örnekteki satırlar değişirse kılavuz da değişmeli; kapı bunu görmez.
 - Göz testi: `zero_engine\play_oda.bat` (LibreQuake ile; oyun klasörünü `full\oda` içine kurar).
 - Haritalar: `tools/maps/oda` (`gen_oda.py` yazar, `build_map.cmd` derler). Kurallar: `sdk/example_lua/scripts/server/campaign.lua`;
   içinde `lua_exit` olan her harita bölüm sayılır.
@@ -58,6 +63,9 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
   `THIRD_PARTY.md`, `OKUBENI.txt`. Motor, yanında `zbase` klasörü varsa `id1` yerine onu kullanır (`Quake/common.c`).
 - Denetim: `idscan` artık zip'in içine de bakar ve ikinci bir liste kullanır (`tools/idscan_turetilmis.txt`: 20 türetilmiş canavar modeli,
   eski tabancanın dokusu ve `.mdl`'i). `paketle.py` aynı dosyaları adla da arar.
+- `gfx/pop.lmp` pakette yok; motor onu artık aramaz, "kayıtlı Quake" denetimi kalktı. `registered` değişkeni yalnız QuakeC okuduğu için duruyor, hep 1.
+- `gfx/palette.lmp` id'ninkiyle birebir aynı ve LibreQuake'ten geldiği gibi kalıyor (Emre, 20 Aralık 2026). Tek istisna bu: gerekçe
+  `tools/idscan_istisna.txt` ve `THIRD_PARTY.md` içinde. Listeyi yalnız `paketle.py` okur; depo taramasında istisna yok.
 - Temiz kurulumda "hata 0": konsolda hata satırı yok. Zararsız altı satır `tools/kapi.py` içinde tek tek yazılı (`OPTIONAL`).
 
 Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak başına 350 `z_budget` ölçümü, en yüksek değerler):
@@ -83,14 +91,11 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 
 ## Açık kararlar
 
-- **Emre karar verecek:** `gfx/palette.lmp` ve `gfx/pop.lmp` id'ninkiyle birebir aynı. Şimdi `zbase/pak0.pak` içinde, LibreQuake'ten geldiği gibi duruyorlar.
-  Kapı yalnız bu iki özeti geçici olarak "BEKLEYEN KARAR" uyarısıyla geçiriyor (`tools/paketle.py`, `PENDING`). Karar verilmeden zip dağıtılmamalı.
-  Seçenek 1, istisna listesi + gerekçe: iş yok. LibreQuake `pop.lmp`'ye GPL2 diyor; palet (768 baytlık renk tablosu) için özel bir not yok, genel BSD'ye giriyor.
-  Seçenek 2, kendimizinki: `pop.lmp` için motordaki kayıt denetimi kalkar (küçük iş); kendi palet bütün 8 bit doku ve resimlerin yeniden çevrilmesini ister (büyük iş, renkler değişir).
+- **Emre karar verecek:** motorun adı.
 - `qzero\progs` içindeki 20 `*_lod1/_lod2.mdl`, id modellerinden sadeleştirildi: dağıtılamaz. Özetleri `tools/idscan_turetilmis.txt` içinde.
 - GitHub önbelleğinde eski kayıtlar kalabilir; gerekirse GitHub desteğine silme talebi.
 
 ## Sıradaki kartlar
 
-- M3b: isim kararından sonra motorun adı, simge, açılış ekranı, pencere başlığı ve paketteki `qzero` klasörünün adı. Menüde şimdi "LIBREQUAKE" yazıyor.
+- İsim kararından sonra motorun adı, simge, açılış ekranı, pencere başlığı ve paketteki `qzero` klasörünün adı. Menüde şimdi "LIBREQUAKE" yazıyor.
 - Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.

@@ -65,8 +65,9 @@ C_TESTS = [
 ]
 PY_TESTS = [TOOLS / p for p in ('test_idscan.py', 'test_paketle.py', 'cook/test_zcook.py', 'cook/test_zcook_iqm.py', 'cook/test_zcook_tex.py',
                                 'zero_pipeline/test_zmdl_build.py', 'test_zmdl_lod.py')]
-# scans of the repository itself: id data by content, the Lua API document, the TrenchBroom setup
-CHECKS = [TOOLS / p for p in ('idscan.py', 'api_check.py', 'maps/fgd_check.py')]
+# scans of the repository itself: id data by content, the Lua API document, the TrenchBroom setup,
+# the tool that starts a new game, the first-game guide
+CHECKS = [TOOLS / p for p in ('idscan.py', 'api_check.py', 'maps/fgd_check.py', 'yeni_oyun_check.py', 'kilavuz_check.py')]
 
 # map, input script, baseline, data folder in .kapi
 TRACES = [
@@ -75,7 +76,6 @@ TRACES = [
     ('zero_test1', 'trace_zero_test1.cfg', 'baseline_zero_test1.txt', 'ozgur'),
 ]
 SOLDIERS_ON_MAP = 8
-WARNINGS = []       # shown just above the verdict
 # for an unpacked release: Windows itself and nothing else, so a missing DLL is noticed
 BARE = {'PATH': os.pathsep.join([os.environ.get('SYSTEMROOT', '') + s for s in ('/System32', '')])}
 # console lines that mean something is missing or broken
@@ -280,12 +280,9 @@ def eight_points():
 
 def release():
     """Build the release zip, check its contents, then unpack it into an empty folder and start it there."""
-    path, problems, pending = paketle.package(EXE, LIBREQUAKE)
+    path, problems = paketle.package(EXE, LIBREQUAKE)
     if problems:
         raise Failed('pakette olmaması gereken: ' + '; '.join(problems))
-    if pending:
-        WARNINGS.append('BEKLEYEN KARAR: pakette id dosyasıyla aynı %d dosya var (%s); geçici olarak geçildi, DURUM.md'
-                        % (len(pending), ', '.join(p.split(':')[-1] for p in pending)))
     game, maps = paketle.define('ZERO_DEFAULT_GAME'), ['oda1', 'oda2']
     with tempfile.TemporaryDirectory(prefix='zero paket ', ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
@@ -366,8 +363,6 @@ def main():
         except OSError as e:
             print('UYARI: %s yenilenemedi: %s' % (target, e))
             ok = False
-    for w in WARNINGS:
-        print('UYARI: ' + w)
     print('\nKAPI %s (%.0f sn)%s' % ('YEŞİL' if ok else 'KIRMIZI', time.monotonic() - t,
                                     '' if ok else '  günlükler: %s' % WORK))
     return 0 if ok else 1

@@ -22,6 +22,8 @@ class Parser(argparse.ArgumentParser):
 
 
 def main(argv=None):
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8", errors="replace")
     parser = Parser(description=__doc__)
     parser.add_argument("ad", help="Küçük harf, rakam, alt çizgi veya tire içeren oyun adı")
     parser.add_argument("--hedef", type=Path, default=ROOT.parent.parent,

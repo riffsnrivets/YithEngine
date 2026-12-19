@@ -7,7 +7,7 @@ TOOL = os.path.join(ROOT, "tools", "yeni_oyun.py")
 EX = os.path.join(ROOT, "sdk", "example_lua")
 
 def run(*a):
-    return subprocess.run([sys.executable, TOOL, *a], capture_output=True, text=True, cwd=ROOT)
+    return subprocess.run([sys.executable, TOOL, *a], capture_output=True, encoding="utf-8", cwd=ROOT)
 
 def main():
     bad = []

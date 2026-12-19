@@ -31,18 +31,15 @@ DLLS = [ROOT / 'Windows/SDL2/lib64/SDL2.dll'] + [ROOT / 'Windows/codecs/x64' / (
 # the example's enemies live next to their build scripts
 ENEMIES = [TOOLS / 'iqm' / d / (n + e) for d, n in (('soldier', 'soldier'), ('', 'robot')) for e in ('.iqm', '.png', '.zsk')]
 LQ_DOCS = ['COPYING', 'CREDITS', 'README-IMPORTANT-LICENCE-INFO', 'freedoom-docs/COPYING.adoc', 'freedoom-docs/CREDITS',
-           'misc-docs/COPYING', 'misc-docs/LibreProgsDeluxe.md', 'misc-docs/pop.lmp.md']
-# LibreQuake files the example never opens: its maps (not the item boxes b_*), demos, other engines' files
-LQ_SKIP = re.compile(r'maps/(?!b_)|.*\.dem$|qwprogs\.dat$|default_(fte|darkplaces)\.cfg$')
+           'misc-docs/COPYING', 'misc-docs/LibreProgsDeluxe.md']
+# LibreQuake files the example never opens: its maps (not the item boxes b_*), demos, other engines' files,
+# and pop.lmp, the mark of a registered Quake: the same as id's, and this engine does not ask for it
+LQ_SKIP = re.compile(r'maps/(?!b_)|.*\.dem$|gfx/pop\.lmp$|qwprogs\.dat$|default_(fte|darkplaces)\.cfg$')
 # loose files next to its paks that its default.cfg executes or offers
 LQ_LOOSE = ['style_ironwail_modern.cfg', 'style_ironwail_retro.cfg', 'zoom90.cfg', 'zoom120.cfg']
 
-# PENDING DECISION (Emre, see DURUM.md): two LibreQuake files are byte for byte id's. Until it is made the
-# checks let exactly these two contents pass, with a warning. Remove an entry here to make it an error again.
-PENDING = {
-    '6b20b5bc4ea965ef1852b05670d043ca16148a0ecad4e63028121c8aebc268fe': 'gfx/palette.lmp',
-    '59a7a58a257ae6a231ca4201a8330fa9d90779ea5e230e07d530f2478521bb9a': 'gfx/pop.lmp',
-}
+# contents that are the same as an id file and may be in a release, with the reasons
+EXCEPTIONS = TOOLS / 'idscan_istisna.txt'
 # qzero/progs/*_lod1.mdl, *_lod2.mdl: simplified from id's models. By content: tools/idscan_turetilmis.txt
 DERIVED_NAME = re.compile(r'(^|/)\w+_lod\d\.mdl$', re.I)
 PISTOL_NAME = re.compile(r'(^|/)v_pistol\.\w+$', re.I)
@@ -105,15 +102,15 @@ def all_names(data, label=''):
 
 
 def check(path):
-    """Return (problems, pending): what must not be in a release, and what waits for a decision."""
+    """Return what must not be in a release."""
     data = Path(path).read_bytes()
     known = {}
     for name in idscan.LISTS:
         known.update(idscan.load_list(TOOLS / name))
-    pending = {k: v for k, v in known.items() if k[1] in PENDING}
-    hits, waiting = [], []
-    idscan.scan_bytes(data, 'zip', {k: v for k, v in known.items() if k not in pending}, hits)
-    idscan.scan_bytes(data, 'zip', pending, waiting)
+    for key in idscan.load_list(EXCEPTIONS):
+        known.pop(key, None)
+    hits = []
+    idscan.scan_bytes(data, 'zip', known, hits)
     problems = ['%s = %s' % h for h in hits]
     for name, sub in all_names(data):
         own = EXAMPLE / 'models' / re.split('[/:]', name)[-1]
@@ -121,14 +118,14 @@ def check(path):
             problems.append('%s: id modelinden türetilmiş adı' % name)
         if PISTOL_NAME.search(name) and (not own.is_file() or own.read_bytes() != sub):
             problems.append('%s: depodaki tabanca değil' % name)
-    return problems, [w[0] for w in waiting]
+    return problems
 
 
 def package(exe, librequake):
-    """Build and check the zip; return (path, problems, pending)."""
+    """Build and check the zip; return (path, problems)."""
     path = OUT / ('zero_ornek_%s.zip' % define('ZERO_ENGINE_VERSION'))
     write_zip(path, contents(exe, librequake))
-    return (path, *check(path))
+    return path, check(path)
 
 
 def main():
@@ -137,7 +134,7 @@ def main():
     ap.add_argument('--denetle', metavar='ZIP', help='yalnız bu zip\'i denetle')
     args = ap.parse_args()
     if args.denetle:
-        path, (problems, pending) = Path(args.denetle), check(args.denetle)
+        path, problems = Path(args.denetle), check(args.denetle)
     else:
         import kapi
         kapi.WORK.mkdir(exist_ok=True)
@@ -146,11 +143,9 @@ def main():
             print('derleme: ' + kapi.build(False))
         except kapi.Failed as e:
             sys.exit('derleme: %s' % e)
-        path, problems, pending = package(kapi.EXE, kapi.LIBREQUAKE)
+        path, problems = package(kapi.EXE, kapi.LIBREQUAKE)
     for p in problems:
         print('YASAK: ' + p)
-    for p in pending:
-        print('BEKLEYEN KARAR: %s, id dosyasıyla aynı (DURUM.md)' % p)
     data = path.read_bytes()
     print('%s  %.1f MB  sha256 %s  %s' % (path, len(data) / 1e6, hashlib.sha256(data).hexdigest()[:16],
                                          'KALDI' if problems else 'temiz'))

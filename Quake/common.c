@@ -34,23 +34,12 @@ static char	argvdummy[] = " ";
 
 int		safemode;
 
-cvar_t	registered = {"registered","1",CVAR_ROM}; /* set to correct value in COM_CheckRegistered() */
+static cvar_t	registered = {"registered","1",CVAR_ROM}; /* Zero: always 1; only QuakeC still reads it */
 cvar_t	cmdline = {"cmdline","",CVAR_ROM/*|CVAR_SERVERINFO*/}; /* sending cmdline upon CCREQ_RULE_INFO is evil */
-
-static qboolean		com_modified;	// set true if using non-id files
 
 qboolean		fitzmode;
 
 static void COM_Path_f (void);
-
-// if a packfile directory differs from this, it is assumed to be hacked
-#define PAK0_COUNT		339	/* id1/pak0.pak - v1.0x */
-#define PAK0_CRC_V100		13900	/* id1/pak0.pak - v1.00 */
-#define PAK0_CRC_V101		62751	/* id1/pak0.pak - v1.01 */
-#define PAK0_CRC_V106		32981	/* id1/pak0.pak - v1.06 */
-#define PAK0_CRC	(PAK0_CRC_V106)
-#define PAK0_COUNT_V091		308	/* id1/pak0.pak - v0.91/0.92, not supported */
-#define PAK0_CRC_V091		28804	/* id1/pak0.pak - v0.91/0.92, not supported */
 
 char	com_token[1024];
 int		com_argc;
@@ -60,27 +49,6 @@ char	**com_argv;
 char	com_cmdline[CMDLINE_LENGTH];
 
 qboolean standard_quake = true, rogue, hipnotic;
-
-// this graphic needs to be in the pak file to use registered features
-static unsigned short pop[] =
-{
-	0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,0x0000,
-	0x0000,0x0000,0x6600,0x0000,0x0000,0x0000,0x6600,0x0000,
-	0x0000,0x0066,0x0000,0x0000,0x0000,0x0000,0x0067,0x0000,
-	0x0000,0x6665,0x0000,0x0000,0x0000,0x0000,0x0065,0x6600,
-	0x0063,0x6561,0x0000,0x0000,0x0000,0x0000,0x0061,0x6563,
-	0x0064,0x6561,0x0000,0x0000,0x0000,0x0000,0x0061,0x6564,
-	0x0064,0x6564,0x0000,0x6469,0x6969,0x6400,0x0064,0x6564,
-	0x0063,0x6568,0x6200,0x0064,0x6864,0x0000,0x6268,0x6563,
-	0x0000,0x6567,0x6963,0x0064,0x6764,0x0063,0x6967,0x6500,
-	0x0000,0x6266,0x6769,0x6a68,0x6768,0x6a69,0x6766,0x6200,
-	0x0000,0x0062,0x6566,0x6666,0x6666,0x6666,0x6562,0x0000,
-	0x0000,0x0000,0x0062,0x6364,0x6664,0x6362,0x0000,0x0000,
-	0x0000,0x0000,0x0000,0x0062,0x6662,0x0000,0x0000,0x0000,
-	0x0000,0x0000,0x0000,0x0061,0x6661,0x0000,0x0000,0x0000,
-	0x0000,0x0000,0x0000,0x0000,0x6500,0x0000,0x0000,0x0000,
-	0x0000,0x0000,0x0000,0x0000,0x6400,0x0000,0x0000,0x0000
-};
 
 /*
 
@@ -1348,62 +1316,6 @@ int COM_CheckParm (const char *parm)
 
 /*
 ================
-COM_CheckRegistered
-
-Looks for the pop.txt file and verifies it.
-Sets the "registered" cvar.
-Immediately exits out if an alternate game was attempted to be started without
-being registered.
-================
-*/
-static void COM_CheckRegistered (void)
-{
-	int		h;
-	unsigned short	check[128];
-	int		i;
-
-	COM_OpenFile("gfx/pop.lmp", &h, NULL);
-
-	if (h == -1)
-	{
-		Cvar_SetROM ("registered", "0");
-		Con_Printf ("Playing shareware version.\n");
-		if (com_modified)
-			Sys_Error ("You must have the registered version to use modified games.\n\n"
-				   "Basedir is: %s\n\n"
-				   "Check that this has an " GAMENAME " subdirectory containing pak0.pak and pak1.pak, "
-				   "or use the -basedir command-line option to specify another directory.",
-				   com_basedir);
-		return;
-	}
-
-	i = Sys_FileRead (h, check, sizeof(check));
-	COM_CloseFile (h);
-	if (i != (int) sizeof(check))
-		goto corrupt;
-
-	for (i = 0; i < 128; i++)
-	{
-		if (pop[i] != (unsigned short)BigShort (check[i]))
-		{ corrupt:
-			Sys_Error ("Corrupted data file.");
-		}
-	}
-
-	for (i = 0; com_cmdline[i]; i++)
-	{
-		if (com_cmdline[i]!= ' ')
-			break;
-	}
-
-	Cvar_SetROM ("cmdline", &com_cmdline[i]);
-	Cvar_SetROM ("registered", "1");
-	Con_Printf ("Playing registered version.\n");
-}
-
-
-/*
-================
 COM_InitArgv
 ================
 */
@@ -1968,12 +1880,6 @@ static int COM_FindFileIn (const char *filename, int *handle, FILE **file,
 		}
 		else	/* check a file in the directory tree */
 		{
-			if (!registered.value)
-			{ /* if not a registered version, don't ever go beyond base */
-				if ( strchr (filename, '/') || strchr (filename,'\\'))
-					continue;
-			}
-
 			q_snprintf (netpath, sizeof(netpath), "%s/%s",search->filename, filename);
 			if (! (Sys_FileType(netpath) & FS_ENT_FILE))
 				continue;
@@ -2358,7 +2264,6 @@ static pack_t *COM_LoadPackFile (const char *packfile)
 	pack_t		*pack;
 	int		packhandle;
 	dpackfile_t	info[MAX_FILES_IN_PACK];
-	unsigned short	crc;
 
 	if (Sys_FileOpenRead (packfile, &packhandle) == -1)
 		return NULL;
@@ -2386,21 +2291,11 @@ static pack_t *COM_LoadPackFile (const char *packfile)
 	if (numpackfiles > MAX_FILES_IN_PACK)
 		Sys_Error ("%s has %i files", packfile, numpackfiles);
 
-	if (numpackfiles != PAK0_COUNT)
-		com_modified = true;	// not the original file
-
 	newfiles = (packfile_t *) Z_Malloc(numpackfiles * sizeof(packfile_t));
 
 	Sys_FileSeek (packhandle, header.dirofs);
 	if (Sys_FileRead(packhandle, info, header.dirlen) != header.dirlen)
 		Sys_Error ("Error reading %s", packfile);
-
-	// crc the directory to check for modifications
-	CRC_Init (&crc);
-	for (i = 0; i < header.dirlen; i++)
-		CRC_ProcessByte (&crc, ((byte *)info)[i]);
-	if (crc != PAK0_CRC_V106 && crc != PAK0_CRC_V101 && crc != PAK0_CRC_V100)
-		com_modified = true;
 
 	// parse the directory
 	for (i = 0; i < numpackfiles; i++)
@@ -2457,11 +2352,9 @@ _add_path:
 		if (i != 0 || path_id != 1 || fitzmode)
 			qspak = NULL;
 		else {
-			qboolean old = com_modified;
 			if (been_here) base = host_parms->userdir;
 			q_snprintf (pakfile, sizeof(pakfile), "%s/quakespasm.pak", base);
 			qspak = COM_LoadPackFile (pakfile);
-			com_modified = old;
 		}
 		if (pak) {
 			search = (searchpath_t *) Z_Malloc(sizeof(searchpath_t));
@@ -2501,12 +2394,6 @@ static void COM_Game_f (void)
 		const char *p = Cmd_Argv(1);
 		const char *p2 = Cmd_Argv(2);
 		searchpath_t *search;
-
-		if (!registered.value) //disable shareware quake
-		{
-			Con_Printf("You must have the registered version to use modified games\n");
-			return;
-		}
 
 		if (!*p || !strcmp(p, ".") || strstr(p, "..") || strstr(p, "/") || strstr(p, "\\") || strstr(p, ":"))
 		{
@@ -2554,8 +2441,6 @@ static void COM_Game_f (void)
 				return;
 			}
 		}
-
-		com_modified = true;
 
 		//Kill the server
 		CL_Disconnect ();
@@ -2708,16 +2593,12 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 	i = COM_CheckParm ("-game");
 	// Zero: without -game, run the engine's own game folder if it is there
 	if (!i && Sys_FileType (va("%s/%s", com_basedir, ZERO_DEFAULT_GAME)) == FS_ENT_DIRECTORY)
-	{
-		com_modified = true;
 		COM_AddGameDirectory (com_basedir, ZERO_DEFAULT_GAME);
-	}
 	if (i && i < com_argc-1)
 	{
 		const char *p = com_argv[i + 1];
 		if (!*p || !strcmp(p, ".") || strstr(p, "..") || strstr(p, "/") || strstr(p, "\\") || strstr(p, ":"))
 			Sys_Error ("gamedir should be a single directory name, not a path\n");
-		com_modified = true;
 		// don't load mission packs twice
 		if (COM_CheckParm ("-rogue") && !q_strcasecmp(p, "rogue")) p = NULL;
 		if (p && COM_CheckParm ("-hipnotic") && !q_strcasecmp(p, "hipnotic")) p = NULL;
@@ -2736,7 +2617,8 @@ void COM_InitFilesystem (void) //johnfitz -- modified based on topaz's tutorial
 		}
 	}
 
-	COM_CheckRegistered ();
+	for (i = 0; com_cmdline[i] == ' '; i++) {}
+	Cvar_SetROM ("cmdline", &com_cmdline[i]);
 }
 
 

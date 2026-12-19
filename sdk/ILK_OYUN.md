@@ -6,7 +6,8 @@ Kaynaklar: `sdk/example_lua/README.md`, `sdk/LUA_API.md`, `sdk/example_lua/scrip
 `tools/maps/trenchbroom/KURULUM.md` ve `tools/maps/oda/`.
 
 Gerekenler: çalışan Zero Engine, Python 3, TrenchBroom, ericw-tools ve motorun
-kullanabildiği bir `id1` temel veri klasörü (örneğin mevcut LibreQuake kurulumu).
+kullanabildiği bir temel veri klasörü: `id1` (örneğin LibreQuake kurulumu) ya da
+dağıtım paketindeki `zbase`. İkisi de varsa motor `zbase` klasörünü kullanır.
 Örnek oyun temel verinin yerini almaz; QuakeC, bazı modeller ve sesler oradan gelir.
 Komutları PowerShell'de çalıştır. Depo kökü, bu belgenin bulunduğu `sdk` klasörünün üstüdür.
 Aşağıdaki `scripts/...` yolları, oluşturacağın oyun klasörüne göredir.
@@ -15,9 +16,10 @@ Aşağıdaki `scripts/...` yolları, oluşturacağın oyun klasörüne göredir.
 
 Depo kökünde temel komut: `py -3 tools/yeni_oyun.py benim_oyunum`.
 Komut sözleşmesi `<ad> [--hedef <klasör>]`; çıktı `<hedef>/<ad>/` olur.
-Bu araç ayrı kartta hazırlanıyor; dosya henüz yoksa bu adımı araç gelince çalıştır.
+Araç örneğin tamamını ve iki düşmanın modellerini kopyalar; var olan klasörün üstüne yazmaz.
+`--hedef` verilmezse oyun, deponun iki üst klasöründe oluşur.
 Hedefi açıkça seçmek için temel komut yerine aşağıdakini kullan; yolları kurulumuna uyarla.
-`$hedef`, çalışan temel verinin `id1` klasörünü içeren dizin olmalı.
+`$hedef`, temel veri klasörünü (`id1` ya da `zbase`) içeren dizin olmalı.
 
 ```powershell
 $hedef = 'C:\Quake Zero'
@@ -28,15 +30,9 @@ $oyun = Join-Path $hedef 'benim_oyunum'
 
 Dosyalar: `benim_oyunum/quake.rc`, `scripts/server/main.lua`, `scripts/client/main.lua`,
 `maps/oda1.bsp`, `maps/oda2.bsp`, `models/`, `sound/`; bunlar örnekten gelen başlangıçtır.
-Bu adımda Lua satırı değiştirme. Düşman kaynakları `tools/iqm/robot.*` ve
-`tools/iqm/soldier/` içindedir; oyun kopyasında eksikse şu dosyaları da kopyala:
+Bu adımda Lua satırı değiştirme. Düşman modellerinin kaynakları: `tools/iqm/robot.*` ve `tools/iqm/soldier/`.
 
-```powershell
-Copy-Item tools/iqm/robot.iqm,tools/iqm/robot.png,tools/iqm/robot.zsk "$oyun/models/"
-Copy-Item tools/iqm/soldier/soldier.iqm,tools/iqm/soldier/soldier.png,tools/iqm/soldier/soldier.zsk "$oyun/models/"
-```
-
-Beklenen: `id1` ile `benim_oyunum` yan yana; düzenleyeceğin dosyalar oyun kopyasında.
+Beklenen: temel veri klasörü ile `benim_oyunum` yan yana; düzenleyeceğin dosyalar oyun kopyasında.
 
 ## 2. Örneği çalıştır
 
@@ -52,7 +48,7 @@ Menüden yeni oyun aç; gerekirse konsola `map oda1` yaz. Konsolu Esc menüsünd
 Options → Goto console ile açabilirsin. Kontrollerini Options menüsünden ayarla.
 Konsolda `bind r "impulse 20"` yazmak R'yi şarjör doldurmaya bağlar; `1` balta, `2` tabancadır.
 Beklenen: ilk odada baltayla başlarsın; ileride tabancayı alıp `2` ile seçersin, Lua HUD'u görünür.
-Eksik model hatasında ilk adımı, eksik temel veri hatasında `-basedir` ve `id1` konumunu kontrol et.
+Eksik model hatasında ilk adımı, eksik temel veri hatasında `-basedir` ve temel veri klasörünün yerini kontrol et.
 
 ## 3. Bir sayıyı değiştir, oyunda yeniden yükle
 
@@ -201,6 +197,7 @@ Copy-Item ilk_oda.bsp,ilk_oda.lit "$oyun/maps/"
 Pop-Location
 ```
 
+İki uyarı zararsızdır: `info_player_deathmatch` yok ve `lua_exit` için `unmatched "target"` (hedef başka haritada).
 Leak hatası varsa altı fırça arasındaki açıklığı kapat; varlıkları kapalı oda içinde tut.
 WAD bulunamıyorsa worldspawn `wad` yolunu ve kaynak klasöründeki kopyayı kontrol et.
 Dosya: `benim_oyunum/quake.rc`; `z_startmap oda1` yerine `z_startmap ilk_oda` yaz.
