@@ -1,10 +1,11 @@
 # Yith Engine — durum
 
-Güncelleme: 20 Aralık 2026 (M3c bitti: motorun adı, simgesi ve açılış ekranı artık Yith Engine. Emre'nin göz testi bekleniyor).
+Güncelleme: 20 Aralık 2026 (M4 sürüyor: hız ölçüldü ve geçti; temiz Windows bu bilgisayarda denenemiyor; SDK sınaması sırada).
 
 - **Sürüm:** Yith Engine 1.0.0-rc (`Quake/zero.h`, `ZERO_ENGINE_VERSION`; `Windows/yith.rc` aynı sürümü yazar, kapı ikisini karşılaştırır)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
 - **Exe:** `yith.exe`. `kapi` yeşilse `zero_engine\yith.exe` yenilenir; `zero.exe` artık üretilmez (klasörde duran eskidir); bütün `.bat` kısayolları onu açar.
+- **GitHub:** `riffsnrivets/YithEngine` (eski ad yönlendiriyor; uzak adresin adı `github`).
 - **K0:** id Software dosyaları (`zero_test1.bsp/.lit`, `palette.lmp`, eski `quakespasm.pak` ve `.ent` dosyaları) bütün geçmişten çıkarıldı.
   Yedek: `C:\Quake Zero\zero_engine\yedek_k0_oncesi.bundle`. Bilgisayardaki eski dosyalar (705 MB, `mg1` dahil) silindi.
 
@@ -86,7 +87,15 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 - Basamak 2, `oda1`: 8704 / 50000 üçgen, model 1120 / 4000, kemik 26 / 64, doku 256 / 512, görünen dokular 1,1 / 16 MB. Taşma yok.
 - Basamak 2, `oda2`: 7970 / 50000 üçgen, model 1120 / 4000, kemik 26 / 64, doku 256 / 512, görünen dokular 1,2 / 16 MB. Taşma yok.
 - Basamak 4: sahne sayıları aynı. Bu basamağın sınırı yok, yani burada taşma zaten olamaz.
+- Basamak 4 hızı (RTX 3050 Ti, 1920x1200 tam ekran, vsync kapalı): iki bölümde de ortalama yaklaşık 508 kare/sn, en yavaş %1 en az 305,
+  en uzun kare 9,5 ms. Ölçüt 60 idi. Araç `tools/oyun/hiz.py` (kapıda değil), ayrıntı `raporlar/m4_hiz.md`.
 - Balta modeli 1404 üçgen (ilk oda, balta eldeyken); o da basamak 2'ye sığıyor. İçerik küçültülmedi.
+
+## Temiz Windows (M4)
+
+- Yapılamadı: bu bilgisayardaki Windows "Home Single Language"; Windows Sandbox bu sürümde yok (`WindowsSandbox.exe` yok). Hiçbir şey açılmadı.
+- Eldeki en yakın kanıt kapının paket adımı: zip boş klasörde, yalnız Windows'un kendi yoluyla açılıyor; eksik DLL olsa orada görünür.
+  Bu, hiç program kurulmamış bir Windows'un yerini tutmaz. 1.0'ın bu maddesi **açık**: zip başka bir bilgisayarda bir kez açılmalı.
 
 ## Çalışma düzeni
 
