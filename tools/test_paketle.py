@@ -57,6 +57,21 @@ class Check(unittest.TestCase):
         known = idscan.load_list(paketle.TOOLS / idscan.LISTS[0])
         self.assertEqual([known[k] for k in idscan.load_list(paketle.EXCEPTIONS)], ['gfx/palette.lmp'])
 
+    def test_dlls(self):
+        """A DLL's own imports count, MinGW's DLLs are not part of Windows, and the list in paketle.DLLS is complete."""
+        dlls = {p.name: p.read_bytes() for p in paketle.DLLS}
+        self.assertEqual(paketle.missing_dlls(dlls), [])
+        self.assertEqual(paketle.dll_imports(dlls['libopusfile-0.dll']),
+                         {'kernel32.dll', 'msvcrt.dll', 'libogg-0.dll', 'libopus-0.dll'})
+        ogg = dlls.pop('libogg-0.dll')
+        self.assertEqual([p.split(':')[0] for p in paketle.missing_dlls(dlls)],
+                         ['libopusfile-0.dll', 'libvorbis-0.dll', 'libvorbisfile-3.dll'])
+        self.assertEqual(len(self.check({'libvorbis-0.dll': dlls['libvorbis-0.dll']})), 1)
+        self.assertEqual(len(paketle.missing_dlls({'libogg-0.dll': ogg.replace(b'msvcrt.dll\0', b'msvcrx.dll\0')})), 1)
+        self.assertEqual(len(paketle.missing_dlls({'x.dll': b'MZ'})), 1)
+        for name in ('libgcc_s_seh-1.dll', 'libwinpthread-1.dll', 'libstdc++-6.dll', 'vcruntime140.dll'):
+            self.assertIsNone(paketle.SYSTEM_DLL.fullmatch(name))
+
     def test_pop_lmp_stays_out(self):
         self.assertTrue(paketle.LQ_SKIP.match('gfx/pop.lmp'))
         self.assertFalse(paketle.LQ_SKIP.match('gfx/palette.lmp'))

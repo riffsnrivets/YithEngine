@@ -78,7 +78,7 @@ TRACES = [
 ]
 SOLDIERS_ON_MAP = 8
 # for an unpacked release: Windows itself and nothing else, so a missing DLL is noticed
-BARE = {'PATH': os.pathsep.join([os.environ.get('SYSTEMROOT', '') + s for s in ('/System32', '')])}
+BARE = {'PATH': os.pathsep.join([os.environ.get('SYSTEMROOT', '') + s for s in (r'\System32', '', r'\System32\Wbem')])}
 # console lines that mean something is missing or broken
 TROUBLE = re.compile(r"error|couldn't|could not|can't|cannot|not found|missing|no such|failed|unable|corrupt", re.I)
 # ... except these, whole lines: files a game may have, the first start, no music, no IPX, a sound LibreQuake lacks
@@ -280,10 +280,18 @@ def eight_points():
 
 
 def release():
-    """Build the release zip, check its contents, then unpack it into an empty folder and start it there."""
+    """Build the release zip, check its contents and DLLs, then start it."""
     path, problems = paketle.package(EXE, LIBREQUAKE)
     if problems:
-        raise Failed('pakette olmaması gereken: ' + '; '.join(problems))
+        raise Failed('paket denetimi: ' + '; '.join(problems))
+    return '%s %.1f MB, DLL listesi tam, %s' % (path.name, path.stat().st_size / 1e6, start_release(path))
+
+
+def start_release(path):
+    """Unpack a release zip into an empty folder and start it there, with only Windows itself on PATH: first without
+    a window, then from the menu. paketle.py calls this too."""
+    for name in ('paket', 'paket_surum', 'paket_pencere'):      # run() appends, and the logs are read below
+        (WORK / (name + '.log')).unlink(missing_ok=True)
     game, maps = paketle.define('ZERO_DEFAULT_GAME'), ['oda1', 'oda2']
     with tempfile.TemporaryDirectory(prefix='zero paket ', ignore_cleanup_errors=True) as tmp:
         folder = Path(tmp)
@@ -311,7 +319,7 @@ def release():
     bad = [s for t in text for s in kimlik_check.console(t)]
     if bad:
         raise Failed('konsolda "Quake" ya da eski ad, %d satır, ilki: %s' % (len(bad), bad[0]))
-    return '%s %.1f MB, boş klasörde penceresiz ve pencereli açıldı, hata 0' % (path.name, path.stat().st_size / 1e6)
+    return 'boş klasörde, araçsız PATH ile penceresiz ve pencereli açıldı, hata 0'
 
 
 def step(name, fn, *args):

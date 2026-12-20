@@ -1,6 +1,6 @@
 # Yith Engine — durum
 
-Güncelleme: 20 Aralık 2026 (M4 bitti: hız ve SDK sınaması geçti; temiz Windows bu bilgisayarda denenemedi, 1.0 için açık).
+Güncelleme: 20 Aralık 2026 (M4b bitti: paketin DLL listesi ve araçsız açılışı kapıda; ikinci bilgisayar denemesi 1.0 sonrası).
 
 - **Sürüm:** Yith Engine 1.0.0-rc (`Quake/zero.h`, `ZERO_ENGINE_VERSION`; `Windows/yith.rc` aynı sürümü yazar, kapı ikisini karşılaştırır)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
@@ -25,7 +25,8 @@ Son satır `KAPI YEŞİL` değilse commit yok. Günlükler: `.kapi\*.log`. Ayrı
 - Sekiz madde (`tools/oyun`): örnek oyun iki ayrı çalıştırmada menüden bitişe oynanır; yeni oyun, balta, yerden tabanca, can, ölüm,
   iki bölümün bütünü, kaydet/yükle, bitiş ekranı. Menü ve ilk oda gerçek tuşlarla, geri kalanı `bot.lua` ile. Harita, düşman veya silah
   değişirse `kosu1.txt` / `kosu2.txt` süreleri ve `bot.lua` içindeki yol da değişebilir.
-- Paket (`tools/paketle.py`): zip üretilir, içi taranır, boş bir geçici klasörde önce penceresiz, sonra menüden açılır. Ayrıntı aşağıda.
+- Paket (`tools/paketle.py`): zip üretilir, içi ve DLL listesi denetlenir, boş bir geçici klasörde yalnız
+  Windows'un kendi `PATH`'iyle önce penceresiz, sonra menüden açılır. Ayrıntı aşağıda.
 - Duman testi (motor penceresiz, `-dedicated`): `oda1`, `oda2`, `zero_test1` (8 asker) ve LibreQuake'in 41 haritasının hepsi açılıyor mu.
 - `zero_test1` izi ve duman testi id verisi kullanmaz (LibreQuake + `sdk/example_lua`). Ayrıntı: `tools/trace/README.md`.
 - İzler geçici klasörde koşar; `qzero` içinde hiçbir şey gizlenmez. `id1`, `qzero\maps\e1m2` ve LibreQuake gerekir.
@@ -91,11 +92,21 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
   en uzun kare 9,5 ms. Ölçüt 60 idi. Araç `tools/oyun/hiz.py` (kapıda değil), ayrıntı `raporlar/m4_hiz.md`.
 - Balta modeli 1404 üçgen (ilk oda, balta eldeyken); o da basamak 2'ye sığıyor. İçerik küçültülmedi.
 
-## Temiz Windows (M4)
+## Temiz Windows (M4, M4b)
 
-- Yapılamadı: bu bilgisayardaki Windows "Home Single Language"; Windows Sandbox bu sürümde yok (`WindowsSandbox.exe` yok). Hiçbir şey açılmadı.
-- Eldeki en yakın kanıt kapının paket adımı: zip boş klasörde, yalnız Windows'un kendi yoluyla açılıyor; eksik DLL olsa orada görünür.
-  Bu, hiç program kurulmamış bir Windows'un yerini tutmaz. 1.0'ın bu maddesi **açık**: zip başka bir bilgisayarda bir kez açılmalı.
+- 1.0 maddesi 1: **bu bilgisayarda DLL ve araçsız açılış yeşil; ikinci bilgisayar denemesi 1.0 sonrası** (Fable'ın kararı, kart M4b).
+  Windows Sandbox bu sürümde (Home Single Language) yok.
+- DLL listesi: `yith.exe` ve paketteki 9 DLL'in istediği her DLL ya pakette ya Windows'un kendisinde. MinGW DLL'i istenmiyor.
+  İzinli Windows DLL'leri `tools/paketle.py` içinde (`SYSTEM_DLL`); listede olmayan bir ad kapıyı kırmızı yapar.
+- Araçsız açılış: `PATH` yalnız `System32`, `Windows`, `System32\Wbem`. Bir DLL'i silinmiş paket böyle açılmıyor (denendi).
+- Görmediği: başka ekran kartı ve sürücüsü, başka Windows sürümü, SmartScreen uyarısı.
+
+## Botun takılması (M4b notu)
+
+- Kapının iki koşusu 3'er kez daha koştu: takılma yok, 8/8. Üç turun durum satırları birebir aynı: kare süresi ve rastgelelik sabit,
+  yani bu koşular tekrarlanarak takılma yakalanamaz.
+- M4'teki takılma kapıda değil, gerçek zamanlı hız aracındaydı (`tools/oyun/hiz.py`, `oda1`, bir kez). Nedeni hâlâ bilinmiyor; kod değişmedi.
+  Yeniden olursa araç botun yerini 5 saniyede bir yazıyor (`ciktilar/hiz/*.log`).
 
 ## SDK sınaması (M4)
 
@@ -126,5 +137,5 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 
 ## Sıradaki kartlar
 
-- 1.0 için kalan: zip'in başka bir bilgisayarda (hiç geliştirme aracı olmayan Windows) bir kez açılması.
+- 1.0 sonrası: zip'in başka bir bilgisayarda (hiç geliştirme aracı olmayan Windows) bir kez açılması.
 - Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
