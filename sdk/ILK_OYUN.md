@@ -132,6 +132,21 @@ function M.enemies() return soldier.alive() + robot.alive() + robot_hizli.alive(
 
 Beklenen: yeni sınıf yüklenir, kaydedilir ve çıkış kilidinde sayılır; eski robot da çalışır.
 Henüz haritaya koymadığın için görünmez. Sonraki adımda yerleştirip davranışını sınayacaksın.
+### Harita çizmeden dene: düşmanı Lua ile koy
+
+`robot_hizli.lua` içindeki `M.precache`, haritada bu sınıftan bir düşman yoksa modeli ve sesleri hazırlamadan döner.
+Düşmanı Lua ile koyacaksan o işlevdeki `if #pending == 0 then return end` satırını sil. Silmezsen `oda1`de yine çalışır
+(oradaki robot aynı modeli hazırlar), ama robotsuz bir haritada oyun `setmodel (precached?): invalid` hatasıyla durur.
+Sonra `benim_oyunum/scripts/server/main.lua` içinde `robot_hizli.map_start()` satırının hemen arkasına ekle:
+
+```lua
+  if mapname == "oda1" then
+    robot_hizli.spawn({x=352, y=96, z=32}, 180)
+  end
+```
+
+Konsolda `map oda1` yaz: hızlı robot ilk odada durur ve çıkış kilidinde sayılır. İkinci sayı baktığı yöndür (derece).
+Örnek bölümlerde boş bir yer seçmek için odaların ve varlıkların koordinatlarına `tools/maps/oda/gen_oda.py` içinden bak.
 
 ## 6. TrenchBroom ile küçük bir bölüm yap ve bağla
 
@@ -220,5 +235,26 @@ yeni oyun artık ilk odanı açmalı. Açık oturumda doğrudan denemek için `m
    Robot, toplanabilirlerin durumu ve kilit geri gelmeli; `z_lua_reload` de bunları korumalı.
 
 Beklenen: yeni oyun, bölüm geçişi, bitişten dönüş ve kayıt/yükleme aynı kurallarla çalışır.
+
+Elle oynamak istemediğinde motor bir tuş listesini kendisi oynar. Dosya: `benim_oyunum/deneme.txt`:
+
+```text
+map oda1
+ingame oda1
+wait 30
++forward
+wait 35
+quit
+```
+
+```powershell
+& $motor -basedir "$hedef" -game benim_oyunum -window -nosplash -condebug +z_script deneme.txt
+```
+
+`ingame` harita açılıp oyuncu doğana kadar, `wait` verilen kare sayısı kadar bekler (bir kare 0,02 saniye oyun süresi).
+`ingame` satırından sonra ilk girdiden önce kısa bir `wait` bırak: oyuncu yeni doğmuştur. Diğer satırlar konsol komutudur.
+Konsol çıktısı, komutu çalıştırdığın klasördeki `qconsole.log` dosyasına yazılır. Daha uzun örnek: `tools/oyun/kosu1.txt`.
+Depodaki `kapi.cmd` motoru ve örnek oyunu sınar; senin oyununu açmaz, yeşil olması oyununun çalıştığını göstermez.
+MSYS2 derleyicisi, LibreQuake ve özgün oyun verisi ister (yollar `tools/kapi.py` başında); kısıtlı bir korumalı alanda koşmaz.
 Lua hatasında konsolun gösterdiği dosyayı düzelt; yeni varlık/model eklediysen haritayı yeniden aç.
 Bu belgenin API/yol denetimi depo kökünde: `py -3 tools/kilavuz_check.py` → `0 sorun`.
