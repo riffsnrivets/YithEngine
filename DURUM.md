@@ -1,6 +1,6 @@
 # Yith Engine — durum
 
-Güncelleme: 20 Aralık 2026 (M4 sürüyor: hız ölçüldü ve geçti; temiz Windows bu bilgisayarda denenemiyor; SDK sınaması sırada).
+Güncelleme: 20 Aralık 2026 (M4 bitti: hız ve SDK sınaması geçti; temiz Windows bu bilgisayarda denenemedi, 1.0 için açık).
 
 - **Sürüm:** Yith Engine 1.0.0-rc (`Quake/zero.h`, `ZERO_ENGINE_VERSION`; `Windows/yith.rc` aynı sürümü yazar, kapı ikisini karşılaştırır)
 - **Son yeşil commit:** bu dosyanın son commit'i (`git log -1 DURUM.md`; `kapi` yeşil)
@@ -97,6 +97,13 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 - Eldeki en yakın kanıt kapının paket adımı: zip boş klasörde, yalnız Windows'un kendi yoluyla açılıyor; eksik DLL olsa orada görünür.
   Bu, hiç program kurulmamış bir Windows'un yerini tutmaz. 1.0'ın bu maddesi **açık**: zip başka bir bilgisayarda bir kez açılmalı.
 
+## SDK sınaması (M4)
+
+- Projeyi görmemiş Codex, yalnız `sdk/ILK_OYUN.md` ve `sdk/LUA_API.md` ile `deneme` oyununu açtı; cephane kutusu ve yeni düşman motorda çalışıyor.
+  Motor koduna dokunmadı. Kapı onun korumalı alanında koşamıyor (MSYS2 izin hatası); aynı klasörde dışarıdan yeşil. Ayrıntı `raporlar/m4_sdk.md`.
+- Bulunan dört eksik kılavuza eklendi. Denenmeyen: 6. adım (TrenchBroom'da oda çizme).
+- Codex'in klasörü `C:\Quake Zero\m4_codex` (git worktree, dal `kart/m4-codex`, commit yok); işi bitince `git worktree remove` ile kaldırılabilir.
+
 ## Çalışma düzeni
 
 - Codex ve agy gerektiğinde tek seferlik kullanılabilir (Emre, 19 Aralık 2026). İşi kim yazarsa yazsın kabul her zaman kapıdan geçer.
@@ -119,4 +126,5 @@ Bütçe (bot iki bölümü açılmış paketten baştan sona oynadı; basamak ba
 
 ## Sıradaki kartlar
 
+- 1.0 için kalan: zip'in başka bir bilgisayarda (hiç geliştirme aracı olmayan Windows) bir kez açılması.
 - Öneri: duman testi artık `qzero` istemiyor, GitHub'da da koşabilir.
